@@ -88,6 +88,7 @@ const STORAGE_CAT_FOLDERS = "buzmap_category_folders_v1";
 const STORAGE_CAT_ASSIGNMENTS = "buzmap_category_folder_assignments_v1";
 const STORAGE_CAT_FOLDERS_COLLAPSED = "buzmap_category_folders_collapsed_v1";
 const STORAGE_PRESETS = "buzmap_category_presets_v1";
+const STORAGE_CHANGE_LOG = "buzmap_change_log_v1";
 
 const ASSET_VERSION = "2026-12-16-14";
 const POINTS_URL = `points.json?v=${ASSET_VERSION}`;
@@ -123,6 +124,8 @@ let pendingMarkerId = null;
 let markerMenuQuery = "";
 let categoryPresets = [];
 const markerMoveHistory = [];
+let changeLog = [];
+let pointJournalSnapshot = null;
 let imageViewerReturnTarget = null;
 
 function categoryFolderId(category) {
@@ -514,7 +517,9 @@ function loadLocalState() {
   const localFolders = safeJsonParse(localStorage.getItem(STORAGE_CAT_FOLDERS) || "[]", []);
   const localAssignments = safeJsonParse(localStorage.getItem(STORAGE_CAT_ASSIGNMENTS) || "{}", {});
   const savedPresets = safeJsonParse(localStorage.getItem(STORAGE_PRESETS) || "[]", []);
+  const savedChangeLog = safeJsonParse(localStorage.getItem(STORAGE_CHANGE_LOG) || "[]", []);
   categoryPresets = Array.isArray(savedPresets) ? savedPresets.filter(p => p && typeof p.name === "string" && Array.isArray(p.categories)).map(p => ({ id: String(p.id || crypto.randomUUID()), name: p.name, categories: p.categories.filter(c => typeof c === "string" && c !== "other") })) : [];
+  changeLog = Array.isArray(savedChangeLog) ? savedChangeLog.filter(entry => entry && typeof entry.id === "string" && typeof entry.label === "string").slice(0, 100) : [];
 
   if (Array.isArray(localOrder) && localOrder.length) categoryOrder = localOrder;
   if (hasLocalFolders && Array.isArray(localFolders)) categoryFolders = localFolders.filter(folder => folder && typeof folder.id === "string" && typeof folder.name === "string");
@@ -537,13 +542,106 @@ function loadLocalState() {
   categoryOrder = categoryOrder.filter(category => category !== "other");
   renderCategoryPresets();
 }
-function saveLocalState() {
+
+function snapshotPointList(points = rawPoints) {
+  return new Map((Array.isArray(points) ? points : []).map((point, index) => [
+    point.id,
+    { point: JSON.parse(JSON.stringify(point)), index }
+  ]));
+}
+
+function sameValue(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function createPointChange(beforeEntry, afterEntry) {
+  const before = beforeEntry?.point || null;
+  const after = afterEntry?.point || null;
+  const point = after || before;
+  const fields = [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
+    .filter(key => !sameValue(before?.[key], after?.[key]));
+  const positionOnly = fields.length > 0 && fields.every(key => key === "x" || key === "y");
+  const type = !before ? "add" : !after ? "delete" : positionOnly ? "move" : "edit";
+  const title = point?.name || getCategoryTitle(point?.category) || point?.category || "метка";
+  const fieldLabels = { name: "название", desc: "описание", category: "категория", descriptionImage: "картинка", x: "координата X", y: "координата Y" };
+  const shortValue = value => {
+    const text = String(value || "").trim();
+    if (!text) return "пусто";
+    return `«${text.length > 48 ? `${text.slice(0, 45)}…` : text}»`;
+  };
+  let label = "";
+  let details = "";
+  if (type === "add") {
+    label = `Добавлена метка «${title}»`;
+    details = `Категория: ${getCategoryTitle(after.category) || after.category}; X ${after.x}, Y ${after.y}`;
+  } else if (type === "delete") {
+    label = `Удалена метка «${title}»`;
+    details = `Категория: ${getCategoryTitle(before.category) || before.category}; X ${before.x}, Y ${before.y}`;
+  } else if (type === "move") {
+    label = `Перемещена метка «${title}»`;
+    details = `X ${before.x}, Y ${before.y} → X ${after.x}, Y ${after.y}`;
+  } else {
+    label = `Изменена метка «${title}»`;
+    details = fields.map(key => {
+      if (key === "name") return `Название: ${shortValue(before.name)} → ${shortValue(after.name)}`;
+      if (key === "desc") return `Описание: ${shortValue(before.desc)} → ${shortValue(after.desc)}`;
+      if (key === "category") return `Категория: ${getCategoryTitle(before.category) || before.category} → ${getCategoryTitle(after.category) || after.category}`;
+      if (key === "descriptionImage") return `Картинка: ${!before.descriptionImage ? "добавлена" : !after.descriptionImage ? "удалена" : "заменена"}`;
+      return fieldLabels[key] || key;
+    }).join(" · ");
+  }
+  return {
+    id: crypto.randomUUID(),
+    at: new Date().toISOString(),
+    actor: currentRole === "owner" ? "Владелец" : "Редактор",
+    type,
+    pointId: point.id,
+    label,
+    details,
+    fields,
+    before,
+    after,
+    beforeIndex: beforeEntry?.index ?? null,
+    afterIndex: afterEntry?.index ?? null,
+    undoneAt: null,
+    undoneBy: null
+  };
+}
+
+function capturePointJournalBaseline() {
+  pointJournalSnapshot = snapshotPointList();
+}
+
+function recordPointChanges() {
+  const current = snapshotPointList();
+  if (!pointJournalSnapshot) {
+    pointJournalSnapshot = current;
+    return;
+  }
+  const changes = [];
+  for (const [id, beforeEntry] of pointJournalSnapshot) {
+    const afterEntry = current.get(id);
+    if (!afterEntry || !sameValue(beforeEntry.point, afterEntry.point)) {
+      changes.push(createPointChange(beforeEntry, afterEntry));
+    }
+  }
+  for (const [id, afterEntry] of current) {
+    if (!pointJournalSnapshot.has(id)) changes.push(createPointChange(null, afterEntry));
+  }
+  if (changes.length) changeLog = [...changes.reverse(), ...changeLog].slice(0, 100);
+  pointJournalSnapshot = current;
+}
+
+function saveLocalState({ recordChanges = true } = {}) {
+  if (recordChanges) recordPointChanges();
+  else capturePointJournalBaseline();
   localStorage.setItem(STORAGE_CAT_ORDER, JSON.stringify(categoryOrder));
   localStorage.setItem(STORAGE_CAT_META, JSON.stringify(categoryMeta));
   localStorage.setItem(STORAGE_CAT_FOLDERS, JSON.stringify(categoryFolders));
   localStorage.setItem(STORAGE_CAT_ASSIGNMENTS, JSON.stringify(categoryFolderAssignments));
   localStorage.setItem(STORAGE_CAT_FOLDERS_COLLAPSED, JSON.stringify([...collapsedCategoryFolders]));
   localStorage.setItem(STORAGE_POINTS, JSON.stringify(rawPoints));
+  localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
   scheduleCloudSave();
 }
 
@@ -562,7 +660,8 @@ function currentMapPayload() {
     categoryMeta,
     categoryFolders,
     categoryFolderAssignments,
-    mapBackground: assetCache.has("mapBackground") ? "mapBackground" : null
+    mapBackground: assetCache.has("mapBackground") ? "mapBackground" : null,
+    changeLog
   };
 }
 
@@ -664,6 +763,9 @@ async function fetchCloudMapState() {
 
 function applyCloudMapPayload(payload) {
   if (Array.isArray(payload.points)) rawPoints = preparePoints(payload.points);
+  if (Array.isArray(payload.changeLog)) {
+    changeLog = payload.changeLog.filter(entry => entry && typeof entry.id === "string" && typeof entry.label === "string").slice(0, 100);
+  }
   if (Array.isArray(payload.categoryOrder)) categoryOrder = payload.categoryOrder.filter(category => category !== "other");
   if (payload.categoryMeta && typeof payload.categoryMeta === "object") categoryMeta = { ...payload.categoryMeta };
   if (Array.isArray(payload.categoryFolders)) categoryFolders = payload.categoryFolders;
@@ -1140,20 +1242,6 @@ function applyFiltersAndRender() {
       image.setAttribute("role", "button");
       image.setAttribute("aria-label", `Увеличить изображение: ${image.alt || "картинка к метке"}`);
       image.title = "Открыть в крупном размере";
-      if (image.dataset.zoomBound !== "true") {
-        image.dataset.zoomBound = "true";
-        image.addEventListener("click", clickEvent => {
-          clickEvent.preventDefault();
-          clickEvent.stopPropagation();
-          openImageViewer(image.currentSrc || image.src, image.alt, image);
-        });
-        image.addEventListener("keydown", keyEvent => {
-          if (keyEvent.key !== "Enter" && keyEvent.key !== " ") return;
-          keyEvent.preventDefault();
-          keyEvent.stopPropagation();
-          openImageViewer(image.currentSrc || image.src, image.alt, image);
-        });
-      }
       if (!image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
     });
 
@@ -1272,6 +1360,8 @@ async function init() {
   }
 
   cloudReady = true;
+  capturePointJournalBaseline();
+  localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
   updateAccountUI();
   buildCategories(rawPoints);
   applyFiltersAndRender();
@@ -1464,6 +1554,97 @@ function openAuthModal(mode = "login") {
   });
 }
 
+function pointChangeUndoBlock(change) {
+  if (change.undoneAt) return "Это изменение уже отменено.";
+  const index = rawPoints.findIndex(point => point.id === change.pointId);
+  const current = index >= 0 ? rawPoints[index] : null;
+  if (change.type === "add") {
+    if (!current) return "Метка уже удалена.";
+    return sameValue(current, change.after) ? "" : "Метка позже менялась. Сначала отмените более поздние изменения.";
+  }
+  if (change.type === "delete") return current ? "Метка с таким ID уже существует." : "";
+  if (!current) return "Метка удалена позже. Сначала отмените более позднее удаление.";
+  if (change.type === "move") {
+    return current.x === change.after?.x && current.y === change.after?.y
+      ? ""
+      : "Метка позже перемещена. Сначала отмените более позднее перемещение.";
+  }
+  const fields = Array.isArray(change.fields) ? change.fields : [];
+  return fields.every(key => sameValue(current[key], change.after?.[key]))
+    ? ""
+    : "Изменённые поля позже редактировались. Сначала отмените более позднюю правку.";
+}
+
+function undoSpecificPointChange(changeId) {
+  if (!editorAuthorized) return;
+  const change = changeLog.find(entry => entry.id === changeId);
+  if (!change) return;
+  const blocked = pointChangeUndoBlock(change);
+  if (blocked) {
+    alert(blocked);
+    return;
+  }
+  const pointIndex = rawPoints.findIndex(point => point.id === change.pointId);
+  if (change.type === "add") {
+    rawPoints.splice(pointIndex, 1);
+  } else if (change.type === "delete") {
+    const insertAt = Math.max(0, Math.min(Number(change.beforeIndex) || 0, rawPoints.length));
+    rawPoints.splice(insertAt, 0, JSON.parse(JSON.stringify(change.before)));
+  } else if (change.type === "move") {
+    rawPoints[pointIndex].x = change.before.x;
+    rawPoints[pointIndex].y = change.before.y;
+  } else if (change.type === "edit") {
+    const before = change.before || {};
+    for (const key of change.fields || []) {
+      if (Object.prototype.hasOwnProperty.call(before, key)) rawPoints[pointIndex][key] = before[key];
+      else delete rawPoints[pointIndex][key];
+    }
+  } else return;
+
+  change.undoneAt = new Date().toISOString();
+  change.undoneBy = currentRole === "owner" ? "Владелец" : "Редактор";
+  markerMoveHistory.length = 0;
+  saveLocalState({ recordChanges: false });
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+  openChangeJournalModal();
+}
+
+function openChangeJournalModal() {
+  if (!editorAuthorized) return;
+  const entries = changeLog;
+  const rows = entries.map(change => {
+    const blocked = pointChangeUndoBlock(change);
+    const at = new Date(change.at);
+    const dateText = !Number.isNaN(at.getTime())
+      ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(at)
+      : "дата неизвестна";
+    const status = change.undoneAt
+      ? `Отменено${change.undoneBy ? ` · ${esc(change.undoneBy)}` : ""}`
+      : blocked ? esc(blocked) : "Можно отменить";
+    const undoButton = change.undoneAt
+      ? ""
+      : `<button class="btn btn--ghost" type="button" data-undo-change="${esc(change.id)}" ${blocked ? "disabled" : ""}>Отменить это</button>`;
+    return `<article class="changeEntry ${change.undoneAt ? "changeEntry--undone" : ""}">
+      <div class="changeEntry__main"><strong>${esc(change.label)}</strong><span>${esc(change.details || "")}</span><small>${esc(change.actor || "Редактор")} · ${esc(dateText)}</small><small class="changeEntry__status">${status}</small></div>
+      <div class="changeEntry__action">${undoButton}</div>
+    </article>`;
+  }).join("");
+  openModal("Журнал изменений", `
+    <div class="helpText">Последние 100 действий с метками: добавление, перенос, редактирование и удаление. Отменить можно конкретную запись; если метку меняли позже, сначала отмените более поздние правки.</div>
+    <div class="changeJournal">${rows || `<div class="helpText">Изменений меток пока нет.</div>`}</div>
+    <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
+  `);
+  $modalBody?.querySelectorAll("button[data-undo-change]").forEach(button => {
+    button.addEventListener("click", () => {
+      const id = button.getAttribute("data-undo-change") || "";
+      const change = changeLog.find(entry => entry.id === id);
+      if (!change || !confirm(`Отменить действие «${change.label}»?`)) return;
+      undoSpecificPointChange(id);
+    });
+  });
+}
+
 function openAccountModal() {
   if (!currentUser) return openAuthModal("login");
   const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Просмотр карты";
@@ -1471,9 +1652,11 @@ function openAccountModal() {
     <div class="accountSummary"><strong>${esc(currentUser.email || "Аккаунт")}</strong><span>${esc(roleText)}</span></div>
     ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">Для изменений попросите владельца добавить эту почту в список редакторов.</div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="manageEditorsBtn">Управление доступом</button></div>` : ""}
+    ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
   document.getElementById("manageEditorsBtn")?.addEventListener("click", () => { void openEditorAccessModal(); });
+  document.getElementById("openChangeJournalBtn")?.addEventListener("click", openChangeJournalModal);
   document.getElementById("authRefreshRole")?.addEventListener("click", async () => {
     await refreshCurrentUser(currentUser, false);
     openAccountModal();
@@ -1538,6 +1721,25 @@ $modal?.addEventListener("click", (e) => {
   if (!(t instanceof HTMLElement)) return;
   if (t.hasAttribute("data-close")) closeModal();
 });
+
+document.addEventListener("click", event => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  const image = target.closest(".popupDescriptionImage");
+  if (!(image instanceof HTMLImageElement)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  openImageViewer(image.currentSrc || image.src, image.alt, image);
+}, true);
+
+document.addEventListener("keydown", event => {
+  const target = event.target;
+  if (!(target instanceof HTMLImageElement) || !target.matches(".popupDescriptionImage")) return;
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  event.stopPropagation();
+  openImageViewer(target.currentSrc || target.src, target.alt, target);
+}, true);
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
