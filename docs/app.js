@@ -77,6 +77,9 @@ const $authGate = document.getElementById("authGate");
 const $authGateSignup = document.getElementById("authGateSignup");
 const $authGateLogin = document.getElementById("authGateLogin");
 const $undoMoveBtn = document.getElementById("undoMoveBtn");
+const $imageViewer = document.getElementById("imageViewer");
+const $imageViewerImage = document.getElementById("imageViewerImage");
+const $imageViewerClose = document.getElementById("imageViewerClose");
 
 const STORAGE_POINTS = "admap_points_v1";
 const STORAGE_CAT_ORDER = "admap_cat_order_v1";
@@ -120,6 +123,7 @@ let pendingMarkerId = null;
 let markerMenuQuery = "";
 let categoryPresets = [];
 const markerMoveHistory = [];
+let imageViewerReturnTarget = null;
 
 function categoryFolderId(category) {
   const assigned = categoryFolderAssignments?.[category];
@@ -1119,7 +1123,7 @@ function applyFiltersAndRender() {
     const popupHtml = `
       <b>${esc(title)}</b>
       ${description ? `<div class="popupDescription">${description}</div>` : ""}
-      ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="Картинка к точке">` : ""}
+      ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
       ${isAdmin ? `<hr style="opacity:.2"><button data-edit-point="${esc(p.id)}" style="padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;">Редактировать</button>` : ""}
     `;
     m.bindPopup(popupHtml, {
@@ -1131,7 +1135,26 @@ function applyFiltersAndRender() {
     });
     m.on("popupopen", event => {
       const image = event.popup.getElement()?.querySelector(".popupDescriptionImage");
-      if (image && !image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
+      if (!image) return;
+      image.tabIndex = 0;
+      image.setAttribute("role", "button");
+      image.setAttribute("aria-label", `Увеличить изображение: ${image.alt || "картинка к метке"}`);
+      image.title = "Открыть в крупном размере";
+      if (image.dataset.zoomBound !== "true") {
+        image.dataset.zoomBound = "true";
+        image.addEventListener("click", clickEvent => {
+          clickEvent.preventDefault();
+          clickEvent.stopPropagation();
+          openImageViewer(image.currentSrc || image.src, image.alt, image);
+        });
+        image.addEventListener("keydown", keyEvent => {
+          if (keyEvent.key !== "Enter" && keyEvent.key !== " ") return;
+          keyEvent.preventDefault();
+          keyEvent.stopPropagation();
+          openImageViewer(image.currentSrc || image.src, image.alt, image);
+        });
+      }
+      if (!image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
     });
 
     if (isAdmin) {
@@ -1272,6 +1295,32 @@ function closeModal() {
   $modal.setAttribute("aria-hidden", "true");
   if ($modalBody) $modalBody.innerHTML = "";
 }
+
+function openImageViewer(src, alt = "Изображение к метке", returnTarget = null) {
+  if (!$imageViewer || !$imageViewerImage || !src) return;
+  imageViewerReturnTarget = returnTarget;
+  $imageViewerImage.src = src;
+  $imageViewerImage.alt = alt;
+  $imageViewer.hidden = false;
+  $imageViewer.setAttribute("aria-hidden", "false");
+  $imageViewerClose?.focus();
+}
+
+function closeImageViewer() {
+  if (!$imageViewer || $imageViewer.hidden) return;
+  $imageViewer.hidden = true;
+  $imageViewer.setAttribute("aria-hidden", "true");
+  if ($imageViewerImage) $imageViewerImage.removeAttribute("src");
+  const returnTarget = imageViewerReturnTarget;
+  imageViewerReturnTarget = null;
+  if (returnTarget?.isConnected) requestAnimationFrame(() => returnTarget.focus());
+}
+
+$imageViewerClose?.addEventListener("click", closeImageViewer);
+$imageViewer?.addEventListener("click", event => {
+  const target = event.target;
+  if (target === $imageViewerImage || target?.hasAttribute?.("data-image-viewer-close")) closeImageViewer();
+});
 
 function updateAccountUI() {
   if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
@@ -1492,6 +1541,7 @@ $modal?.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
+    closeImageViewer();
     closeModal();
     closeMarkerMenu();
   }

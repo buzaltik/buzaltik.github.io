@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-16-15" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-16-18" />
 </head>
 <body>
   <div class="layout">
@@ -123,12 +123,20 @@
     </div>
   </div>
 
+  <div id="imageViewer" class="imageViewer" aria-hidden="true" hidden>
+    <div class="imageViewer__backdrop" data-image-viewer-close></div>
+    <div class="imageViewer__stage" role="dialog" aria-modal="true" aria-label="Просмотр изображения">
+      <button id="imageViewerClose" class="imageViewer__close" type="button" aria-label="Закрыть изображение">×</button>
+      <img id="imageViewerImage" alt="">
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
           crossorigin=""></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-16-16"></script>
+  <script src="./app.js?v=2026-12-16-18"></script>
 </body>
 </html>
