@@ -72,6 +72,11 @@ const $adminBar = document.querySelector(".adminBar");
 const $modal = document.getElementById("adminModal");
 const $modalBody = document.getElementById("adminModalBody");
 const $modalTitle = document.getElementById("adminModalTitle");
+const $layout = document.querySelector(".layout");
+const $authGate = document.getElementById("authGate");
+const $authGateSignup = document.getElementById("authGateSignup");
+const $authGateLogin = document.getElementById("authGateLogin");
+const $undoMoveBtn = document.getElementById("undoMoveBtn");
 
 const STORAGE_POINTS = "admap_points_v1";
 const STORAGE_CAT_ORDER = "admap_cat_order_v1";
@@ -114,6 +119,7 @@ let pendingPoint = null;
 let pendingMarkerId = null;
 let markerMenuQuery = "";
 let categoryPresets = [];
+const markerMoveHistory = [];
 
 function categoryFolderId(category) {
   const assigned = categoryFolderAssignments?.[category];
@@ -1058,6 +1064,31 @@ function pointMatches(p) {
   );
 }
 
+function updateMoveUndoButton() {
+  if (!$undoMoveBtn) return;
+  const lastMove = markerMoveHistory.at(-1);
+  const point = lastMove && rawPoints.find(item => item.id === lastMove.pointId);
+  $undoMoveBtn.hidden = !isAdmin || !point;
+  if (point) {
+    const title = point.name || getCategoryTitle(point.category) || point.category;
+    $undoMoveBtn.title = `Отменить перемещение: ${title}`;
+  }
+}
+
+function undoLastMarkerMove() {
+  if (!isAdmin || !markerMoveHistory.length) return;
+  const previous = markerMoveHistory.pop();
+  const point = rawPoints.find(item => item.id === previous.pointId);
+  if (!point) {
+    updateMoveUndoButton();
+    return;
+  }
+  point.x = previous.x;
+  point.y = previous.y;
+  saveLocalState();
+  applyFiltersAndRender();
+}
+
 function applyFiltersAndRender() {
   visiblePoints = rawPoints.filter(pointMatches);
 
@@ -1107,8 +1138,15 @@ function applyFiltersAndRender() {
       m.on("contextmenu", event => openPointActionsMenu(event, p));
       m.on("dragend", () => {
         const ll = m.getLatLng();
-        p.x = Number(ll.lng.toFixed(2));
-        p.y = Number(ll.lat.toFixed(2));
+        const nextX = Number(ll.lng.toFixed(2));
+        const nextY = Number(ll.lat.toFixed(2));
+        if (nextX !== Number(p.x) || nextY !== Number(p.y)) {
+          markerMoveHistory.push({ pointId: p.id, x: Number(p.x), y: Number(p.y) });
+          if (markerMoveHistory.length > 30) markerMoveHistory.shift();
+          p.x = nextX;
+          p.y = nextY;
+          updateMoveUndoButton();
+        }
         saveLocalState();
         applyFiltersAndRender();
       });
@@ -1123,6 +1161,7 @@ function applyFiltersAndRender() {
       });
     }
   }
+  updateMoveUndoButton();
 }
 
 async function init() {
@@ -1257,6 +1296,15 @@ function updateAccountUI() {
   else if (editorAuthorized && !cloudSaveInFlight) setSyncStatus("У вас есть доступ к общей карте");
 }
 
+function updateAuthGate() {
+  const locked = !currentUser;
+  if ($authGate) {
+    $authGate.hidden = !locked;
+    $authGate.setAttribute("aria-hidden", String(!locked));
+  }
+  if ($layout) $layout.inert = locked;
+}
+
 async function refreshCurrentUser(user, enterEditor = false) {
   currentUser = user || null;
   currentRole = null;
@@ -1273,6 +1321,7 @@ async function refreshCurrentUser(user, enterEditor = false) {
     }
   }
   if (cloudReady) setAdmin(!!(enterEditor && editorAuthorized));
+  updateAuthGate();
   updateAccountUI();
 }
 
@@ -1291,7 +1340,10 @@ async function initializeAuth() {
 
 function authRedirectUrl() {
   if (location.protocol === "file:") return "http://localhost:8000/docs/";
-  return `${location.origin}${location.pathname}`;
+  if (["localhost", "127.0.0.1"].includes(location.hostname) && location.port === "8000") {
+    return `${location.origin}${location.pathname}`;
+  }
+  return "https://buzaltik.github.io/";
 }
 
 function openAuthModal(mode = "login") {
@@ -1301,18 +1353,32 @@ function openAuthModal(mode = "login") {
   }
   const signup = mode === "signup";
   openModal(signup ? "Создать аккаунт" : "Войти в Путевой Атлас", `
-    <div class="helpText">Карта доступна для просмотра без входа. Новый аккаунт получит право редактирования только после того, как владелец выдаст доступ.</div>
+    <div class="helpText">Карта открывается после входа. Новый аккаунт получит право редактирования только после того, как владелец выдаст доступ.</div>
     <div class="formRow"><label for="authEmail">Электронная почта</label><input class="field" id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com" /></div>
     <div class="formRow"><label for="authPassword">Пароль</label><input class="field" id="authPassword" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required placeholder="Не менее 8 символов" /></div>
     <div id="authNotice" class="helpText" role="status"></div>
     <div class="formActions">
       <button class="btn" type="button" id="authSubmit">${signup ? "Зарегистрироваться" : "Войти"}</button>
       <button class="btn btn--ghost" type="button" id="authModeToggle">${signup ? "У меня уже есть аккаунт" : "Создать аккаунт"}</button>
+      ${signup ? `<button class="btn btn--ghost" type="button" id="authResend">Отправить письмо подтверждения повторно</button>` : ""}
       ${!signup ? `<button class="btn btn--ghost" type="button" id="authReset">Сбросить пароль</button>` : ""}
     </div>
   `);
   const notice = document.getElementById("authNotice");
   document.getElementById("authModeToggle")?.addEventListener("click", () => openAuthModal(signup ? "login" : "signup"));
+  document.getElementById("authResend")?.addEventListener("click", async () => {
+    const email = String(document.getElementById("authEmail")?.value || "").trim();
+    if (!email) {
+      if (notice) notice.textContent = "Сначала укажите адрес электронной почты.";
+      return;
+    }
+    const { error } = await supabaseClient.auth.resend({
+      type: "signup",
+      email,
+      options: { emailRedirectTo: authRedirectUrl() }
+    });
+    if (notice) notice.textContent = error ? error.message : "Ссылка отправлена повторно. Проверьте почту.";
+  });
   document.getElementById("authSubmit")?.addEventListener("click", async () => {
     const email = String(document.getElementById("authEmail")?.value || "").trim();
     const password = String(document.getElementById("authPassword")?.value || "");
@@ -1372,26 +1438,40 @@ function openAccountModal() {
 
 async function openEditorAccessModal() {
   if (currentRole !== "owner") return;
-  const { data, error } = await supabaseClient.rpc("list_map_editors");
+  const { data, error } = await supabaseClient.rpc("list_registered_map_users");
   const entries = Array.isArray(data) ? data : [];
-  openModal("Доступ к редактированию", `
-    <div class="helpText">Создайте до двух аккаунтов с правом изменений: вы и один редактор. Сначала человек должен зарегистрироваться на сайте, затем добавьте его почту здесь.</div>
-    ${error ? `<div class="helpText hint--error">Не удалось загрузить список: ${esc(error.message)}</div>` : ""}
-    <div class="accessList">${entries.map(entry => `<div class="accessRow"><div><strong>${esc(entry.email || "")}</strong><span>${entry.role === "owner" ? "Владелец" : "Редактор"}</span></div>${entry.role === "editor" ? `<button class="btn danger" type="button" data-revoke-email="${esc(entry.email || "")}">Отозвать</button>` : ""}</div>`).join("") || `<div class="helpText">Пока нет аккаунтов с правом изменений.</div>`}</div>
-    <div class="formRow"><label for="editorEmail">Почта зарегистрированного пользователя</label><input class="field" id="editorEmail" type="email" placeholder="editor@example.com" /></div>
-    <div id="editorAccessNotice" class="helpText" role="status"></div>
-    <div class="formActions"><button class="btn" type="button" id="grantEditorBtn">Выдать доступ редактора</button><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
-  `);
-  document.getElementById("grantEditorBtn")?.addEventListener("click", async () => {
-    const email = String(document.getElementById("editorEmail")?.value || "").trim();
-    const notice = document.getElementById("editorAccessNotice");
-    if (!email) {
-      if (notice) notice.textContent = "Введите почту зарегистрированного пользователя.";
-      return;
+  const editorAlreadyAssigned = entries.some(entry => entry.role === "editor");
+  const registeredUsers = entries.map(entry => {
+    const confirmed = !!entry.email_confirmed_at;
+    const date = entry.created_at ? new Date(entry.created_at) : null;
+    const dateText = date && !Number.isNaN(date.getTime())
+      ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(date)
+      : "дата неизвестна";
+    const roleLabel = entry.role === "owner" ? "Владелец" : entry.role === "editor" ? "Редактор" : "Просмотр";
+    let action = "";
+    if (entry.role === "editor") {
+      action = `<button class="btn danger" type="button" data-revoke-email="${esc(entry.email || "")}">Отозвать</button>`;
+    } else if (entry.role !== "owner") {
+      action = `<button class="btn" type="button" data-grant-email="${esc(entry.email || "")}" ${!confirmed || editorAlreadyAssigned ? "disabled" : ""}>Выдать редактора</button>`;
     }
-    const { error: grantError } = await supabaseClient.rpc("grant_map_editor", { p_email: email });
-    if (notice) notice.textContent = grantError ? grantError.message : "Право редактора выдано.";
-    if (!grantError) setTimeout(() => { void openEditorAccessModal(); }, 500);
+    return `<div class="accessRow"><div><strong>${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
+  }).join("");
+  openModal("Доступ к редактированию", `
+    <div class="helpText">Зарегистрировано аккаунтов: ${entries.length}. Выдавайте право редактора только после подтверждения почты. Одновременно доступ к изменениям есть у владельца и одного редактора.</div>
+    ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261216_registered_users.sql</code>.</div>` : ""}
+    <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">Пока никто не зарегистрировался.</div>` : "")}</div>
+    <div id="editorAccessNotice" class="helpText" role="status"></div>
+    <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
+  `);
+  $modalBody?.querySelectorAll("button[data-grant-email]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const email = button.getAttribute("data-grant-email") || "";
+      if (!confirm(`Выдать право редактора аккаунту ${email}?`)) return;
+      const { error: grantError } = await supabaseClient.rpc("grant_map_editor", { p_email: email });
+      const notice = document.getElementById("editorAccessNotice");
+      if (notice) notice.textContent = grantError ? grantError.message : `Право редактора выдано: ${email}`;
+      if (!grantError) setTimeout(() => { void openEditorAccessModal(); }, 500);
+    });
   });
   $modalBody?.querySelectorAll("button[data-revoke-email]").forEach(button => {
     button.addEventListener("click", async () => {
@@ -1682,6 +1762,17 @@ $adminToggle?.addEventListener("click", () => {
   else setAdmin(!isAdmin);
 });
 $authButton?.addEventListener("click", openAccountModal);
+$authGateSignup?.addEventListener("click", () => openAuthModal("signup"));
+$authGateLogin?.addEventListener("click", () => openAuthModal("login"));
+$undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
+window.addEventListener("keydown", event => {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || event.shiftKey) return;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+  if (!isAdmin || !markerMoveHistory.length) return;
+  event.preventDefault();
+  undoLastMarkerMove();
+});
 
 $uploadMapBtn?.addEventListener("click", () => {
   if (isAdmin) $mapImageInput?.click();

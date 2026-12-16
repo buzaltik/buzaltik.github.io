@@ -18,6 +18,17 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--void);color:var(
 button,input,textarea,select{font:inherit}
 button{color:inherit}
 .layout{position:relative;width:100vw;height:100vh;overflow:hidden;background:var(--void)}
+.authGate{position:fixed;inset:0;z-index:14000;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 35%,rgba(73,43,105,.28),transparent 55%),#08070b}
+.authGate[hidden]{display:none!important}
+.authGate__card{width:min(440px,100%);padding:30px;border:1px solid rgba(202,174,255,.2);border-radius:24px;background:linear-gradient(145deg,rgba(28,21,39,.98),rgba(14,11,19,.98));box-shadow:0 28px 90px rgba(0,0,0,.62);text-align:center}
+.authGate__mark{width:54px;height:54px;display:grid;place-items:center;margin:0 auto 18px;border:1px solid rgba(201,168,255,.32);border-radius:18px;background:linear-gradient(145deg,#41265e,#20152e);color:#e8d9ff;font-size:25px;font-weight:900}
+.authGate__eyebrow{color:#a783dc;font-size:8px;font-weight:850;letter-spacing:.18em}
+.authGate h1{margin:12px 0 8px;color:#f5efff;font-size:25px;letter-spacing:-.04em}
+.authGate p{margin:0 auto;color:#b9adc8;font-size:13px;line-height:1.55}
+.authGate__actions{display:grid;gap:9px;margin-top:22px}
+.authGate__actions .btn{min-height:43px}
+.authGate__status{min-height:32px;margin-top:15px;color:#998da8;font-size:10px;line-height:1.5}
+.authGate__credit{margin-top:12px;color:#75677f;font-size:9px;letter-spacing:.08em}
 .mapWrap{position:absolute;inset:0;z-index:0;background:#08070b}
 #map{width:100%;height:100%;background:#08070b}
 .leaflet-container{background:#08070b!important;font:inherit}
@@ -122,6 +133,13 @@ button{color:inherit}
 .accessRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border:1px solid #342a40;border-radius:10px;background:#100d16}
 .accessRow>div{display:grid;gap:3px;min-width:0}
 .accessRow strong{font-size:11px;overflow-wrap:anywhere}
+.accessRow__meta{display:flex;flex-wrap:wrap;gap:5px 10px;color:#a99bb8;font-size:9px}
+.accessRow__actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.accessRow__actions .btn{padding:6px 8px;font-size:9px}
+.undoMove{position:absolute;z-index:700;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid rgba(201,168,255,.34);border-radius:12px;background:rgba(20,16,27,.96);color:#e8d9ff;box-shadow:0 8px 26px rgba(0,0,0,.42);font-size:11px;font-weight:760;cursor:pointer;backdrop-filter:blur(12px)}
+.undoMove:hover{border-color:#9a68e8;background:#2c1e3c}
+.undoMove span{font-size:17px;line-height:1}
+.undoMove[hidden]{display:none!important}
 
 /* Map and controls */
 .leaflet-control-zoom{overflow:hidden;border:1px solid rgba(202,174,255,.18)!important;border-radius:14px!important;box-shadow:0 7px 22px rgba(0,0,0,.5)!important}
@@ -193,6 +211,9 @@ button{color:inherit}
   .accountButton{padding:0 9px}
 }
 @media(max-width:600px){
+  .authGate__card{padding:24px 20px;border-radius:20px}
+  .authGate h1{font-size:22px}
+  .undoMove{bottom:12px;max-width:calc(100vw - 24px);white-space:nowrap}
   .topbar{top:9px;left:9px;right:9px;min-height:64px;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:8px;border-radius:17px}
   .brandMark{width:37px;height:37px;flex-basis:37px;border-radius:12px;font-size:17px}
   .topbarIdentity{gap:8px}

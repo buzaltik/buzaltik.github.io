@@ -86,10 +86,11 @@ begin
 
   select u.id into target_user_id
   from auth.users u
-  where lower(u.email) = lower(trim(p_email));
+  where lower(u.email) = lower(trim(p_email))
+    and u.email_confirmed_at is not null;
 
   if target_user_id is null then
-    raise exception 'Сначала пользователь должен создать аккаунт на сайте';
+    raise exception 'Сначала пользователь должен зарегистрироваться и подтвердить почту';
   end if;
   if exists (
     select 1 from public.map_editors
@@ -151,12 +152,42 @@ begin
 end;
 $$;
 
+create or replace function public.list_registered_map_users()
+returns table (
+  email text,
+  role text,
+  created_at timestamptz,
+  email_confirmed_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from public.map_editors
+    where user_id = auth.uid() and role = 'owner'
+  ) then
+    raise exception 'Только владелец карты может смотреть список пользователей';
+  end if;
+
+  return query
+  select u.email::text, coalesce(e.role, 'viewer')::text, u.created_at, u.email_confirmed_at
+  from auth.users u
+  left join public.map_editors e on e.user_id = u.id
+  order by u.created_at desc;
+end;
+$$;
+
 revoke all on function public.grant_map_editor(text) from public;
 revoke all on function public.revoke_map_editor(text) from public;
 revoke all on function public.list_map_editors() from public;
+revoke all on function public.list_registered_map_users() from public;
 grant execute on function public.grant_map_editor(text) to authenticated;
 grant execute on function public.revoke_map_editor(text) to authenticated;
 grant execute on function public.list_map_editors() to authenticated;
+grant execute on function public.list_registered_map_users() to authenticated;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
