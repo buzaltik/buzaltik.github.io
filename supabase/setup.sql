@@ -1,0 +1,209 @@
+-- Путевой Атлас: роли редакторов, общая карта и изображения.
+-- Выполнить целиком в Supabase Dashboard -> SQL Editor после создания проекта.
+
+create table if not exists public.map_editors (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  role text not null check (role in ('owner', 'editor')),
+  created_at timestamptz not null default now()
+);
+
+create unique index if not exists map_editors_one_owner
+  on public.map_editors (role) where role = 'owner';
+create unique index if not exists map_editors_one_editor
+  on public.map_editors (role) where role = 'editor';
+
+create table if not exists public.map_state (
+  id text primary key default 'main' check (id = 'main'),
+  payload jsonb not null,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users (id) on delete set null
+);
+
+alter table public.map_editors enable row level security;
+alter table public.map_state enable row level security;
+
+create or replace function public.is_map_editor()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.map_editors e
+    where e.user_id = auth.uid()
+      and e.role in ('owner', 'editor')
+  );
+$$;
+
+revoke all on function public.is_map_editor() from public;
+grant execute on function public.is_map_editor() to authenticated;
+
+drop policy if exists "Editors can read their own role" on public.map_editors;
+create policy "Editors can read their own role"
+  on public.map_editors for select to authenticated
+  using (user_id = (select auth.uid()));
+
+drop policy if exists "Anyone can read the map" on public.map_state;
+create policy "Anyone can read the map"
+  on public.map_state for select to anon, authenticated
+  using (true);
+
+drop policy if exists "Editors can create the map state" on public.map_state;
+create policy "Editors can create the map state"
+  on public.map_state for insert to authenticated
+  with check (public.is_map_editor() and id = 'main');
+
+drop policy if exists "Editors can update the map state" on public.map_state;
+create policy "Editors can update the map state"
+  on public.map_state for update to authenticated
+  using (public.is_map_editor())
+  with check (public.is_map_editor() and id = 'main');
+
+grant usage on schema public to anon, authenticated;
+grant select on public.map_state to anon, authenticated;
+grant insert, update on public.map_state to authenticated;
+grant select on public.map_editors to authenticated;
+
+create or replace function public.grant_map_editor(p_email text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  target_user_id uuid;
+begin
+  if not exists (
+    select 1 from public.map_editors
+    where user_id = auth.uid() and role = 'owner'
+  ) then
+    raise exception 'Только владелец карты может выдавать доступ';
+  end if;
+
+  perform pg_advisory_xact_lock(87120416);
+
+  select u.id into target_user_id
+  from auth.users u
+  where lower(u.email) = lower(trim(p_email));
+
+  if target_user_id is null then
+    raise exception 'Сначала пользователь должен создать аккаунт на сайте';
+  end if;
+  if exists (
+    select 1 from public.map_editors
+    where user_id = target_user_id and role = 'owner'
+  ) then
+    raise exception 'Этот аккаунт уже является владельцем карты';
+  end if;
+
+  insert into public.map_editors (user_id, role)
+  values (target_user_id, 'editor')
+  on conflict (user_id) do update set role = 'editor';
+exception
+  when unique_violation then
+    raise exception 'Доступ редактора уже выдан другому аккаунту. Сначала отзовите его.';
+end;
+$$;
+
+create or replace function public.revoke_map_editor(p_email text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from public.map_editors
+    where user_id = auth.uid() and role = 'owner'
+  ) then
+    raise exception 'Только владелец карты может отзывать доступ';
+  end if;
+
+  delete from public.map_editors e
+  using auth.users u
+  where e.user_id = u.id
+    and e.role = 'editor'
+    and lower(u.email) = lower(trim(p_email));
+end;
+$$;
+
+create or replace function public.list_map_editors()
+returns table (email text, role text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (
+    select 1 from public.map_editors
+    where user_id = auth.uid() and role = 'owner'
+  ) then
+    raise exception 'Только владелец карты может смотреть список редакторов';
+  end if;
+
+  return query
+  select u.email::text, e.role
+  from public.map_editors e
+  join auth.users u on u.id = e.user_id
+  order by case e.role when 'owner' then 0 else 1 end;
+end;
+$$;
+
+revoke all on function public.grant_map_editor(text) from public;
+revoke all on function public.revoke_map_editor(text) from public;
+revoke all on function public.list_map_editors() from public;
+grant execute on function public.grant_map_editor(text) to authenticated;
+grant execute on function public.revoke_map_editor(text) to authenticated;
+grant execute on function public.list_map_editors() to authenticated;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'map-assets',
+  'map-assets',
+  true,
+  15728640,
+  array['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']
+)
+on conflict (id) do update
+set public = true,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "Map images are publicly readable" on storage.objects;
+create policy "Map images are publicly readable"
+  on storage.objects for select to anon, authenticated
+  using (bucket_id = 'map-assets');
+
+drop policy if exists "Map editors can upload images" on storage.objects;
+create policy "Map editors can upload images"
+  on storage.objects for insert to authenticated
+  with check (bucket_id = 'map-assets' and public.is_map_editor());
+
+drop policy if exists "Map editors can replace images" on storage.objects;
+create policy "Map editors can replace images"
+  on storage.objects for update to authenticated
+  using (bucket_id = 'map-assets' and public.is_map_editor())
+  with check (bucket_id = 'map-assets' and public.is_map_editor());
+
+drop policy if exists "Map editors can delete images" on storage.objects;
+create policy "Map editors can delete images"
+  on storage.objects for delete to authenticated
+  using (bucket_id = 'map-assets' and public.is_map_editor());
+
+-- Однократная выдача роли владельца:
+-- 1) Сначала создайте аккаунт владельца через форму регистрации карты.
+-- 2) Замените email ниже на тот же адрес и выполните отдельно в SQL Editor:
+-- do $$
+-- declare owner_user_id uuid;
+-- begin
+--   select id into owner_user_id from auth.users
+--   where lower(email) = lower('ВАШ_EMAIL') limit 1;
+--   if owner_user_id is null then
+--     raise exception 'Сначала зарегистрируйтесь и подтвердите эту почту на сайте';
+--   end if;
+--   insert into public.map_editors (user_id, role)
+--   values (owner_user_id, 'owner')
+--   on conflict (user_id) do update set role = 'owner';
+-- end $$;

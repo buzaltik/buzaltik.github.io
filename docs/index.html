@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Путевой Атлас</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+        crossorigin="" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-16-14" />
+</head>
+<body>
+  <div class="layout">
+    <main class="mapWrap">
+      <div id="map"></div>
+      <a class="watermark" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль Buzalt в Discord"><span>an independent field guide</span><b>powered by Buzalt</b></a>
+    </main>
+
+    <header class="topbar">
+      <div class="topbarIdentity">
+        <div class="brandMark" aria-hidden="true">П</div>
+        <div class="brandText">
+          <div class="brandTitle">Путевой Атлас</div>
+        </div>
+      </div>
+
+      <div class="topbarSearchBlock">
+        <label class="searchFrame" for="search"><span class="searchGlyph" aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Найти место, ресурс или объект…" /></label>
+        <div class="muted statsPill" id="stats">Загрузка…</div>
+      </div>
+
+      <div class="topbarActions">
+        <button id="filtersToggle" class="filterToggle" type="button" aria-expanded="true" aria-controls="sidebar">
+          <span class="filterToggle__icon" aria-hidden="true">☷</span>
+          <span>Категории</span>
+          <span class="filterToggle__chevron" aria-hidden="true">⌄</span>
+        </button>
+        <button id="authButton" class="btn accountButton" type="button">Войти</button>
+      </div>
+    </header>
+
+    <aside id="sidebar" class="sidebar sidebar--open">
+      <div class="sidebar__header">
+        <div>
+          <div class="panelEyebrow">КАРТА · ФИЛЬТРЫ</div>
+          <div class="title">Категории</div>
+          <div class="subtitle">Отмечайте папки или отдельные категории, чтобы управлять видимостью меток.</div>
+        </div>
+        <button id="sidebarClose" class="iconBtn sidebarClose" type="button" aria-label="Свернуть список">×</button>
+      </div>
+
+      <div class="controls">
+        <div class="toggleBar">
+          <button id="clearCatsBtn" class="btn btn--ghost" type="button" title="Скрыть все метки на карте">Скрыть все</button>
+          <button id="checkCatsBtn" class="btn btn--ghost" type="button" title="Показать все метки на карте">Все метки</button>
+        </div>
+
+        <div class="editorAccess">
+          <button id="adminToggle" class="btn btn--ghost" type="button" title="Войти или открыть редактор карты">Войти для правок</button>
+        </div>
+
+        <div class="adminBar" aria-label="Настройки и редактор карты">
+          <button id="addCategoryBtn" class="btn" type="button" title="Создать новую категорию">+ Категория</button>
+          <button id="addFolderBtn" class="btn" type="button" title="Создать папку категорий">+ Создать папку</button>
+          <button id="uploadMapBtn" class="btn" type="button" title="Загрузить своё изображение карты">Фон карты</button>
+          <button id="exportBtn" class="btn" type="button" title="Скачать данные точек в JSON">Экспорт</button>
+          <button id="backupExportBtn" class="btn" type="button" title="Скачать файл map-data.json с точками и картинками для публикации">Файл для сайта</button>
+          <button id="backupImportBtn" class="btn" type="button" title="Загрузить сохранённую копию карты в этот браузер">Загрузить копию</button>
+          <button id="resetLocalBtn" class="btn btn--ghost" type="button" title="Вернуть исходные точки и фон">Сбросить изменения</button>
+          <input id="mapImageInput" type="file" accept="image/*" hidden />
+          <input id="backupImportInput" type="file" accept="application/json,.json" hidden />
+        </div>
+        <div id="folderHelp" class="folderHelp" hidden>Перетащите категорию на папку. Стрелки у папки меняют её порядок.</div>
+      </div>
+
+      <section class="presetPanel" aria-label="Мои пресеты категорий">
+        <div class="presetPanel__head"><div><span class="presetEyebrow">ПЕРСОНАЛЬНО</span><strong>Мои пресеты</strong></div><button id="presetNewBtn" class="iconBtn presetNewBtn" type="button" title="Сохранить выбранные метки как новый пресет">+</button></div>
+        <div class="presetPanel__row"><select id="presetSelect" class="presetSelect"><option value="">Выберите набор меток</option></select><button id="presetApplyBtn" class="btn" type="button" disabled>Применить</button></div>
+        <div class="presetPanel__actions"><button id="presetSaveBtn" class="btn btn--ghost" type="button" disabled>Сохранить текущий набор</button><button id="presetDeleteBtn" class="iconBtn" type="button" title="Удалить выбранный пресет" disabled>⌫</button></div>
+      </section>
+
+      <div class="categories" id="categories"></div>
+      <div class="hint"><span class="hintDot"></span><span id="syncStatus">Загрузка общей карты…</span></div>
+    </aside>
+  </div>
+
+  <div id="markerMenu" class="markerMenu" role="menu" aria-hidden="true">
+    <div class="markerMenu__head"><div><span class="markerMenu__eyebrow">КАРТА</span><div id="markerMenuTitle" class="markerMenu__title">Выберите категорию</div></div><button id="markerMenuClose" class="iconBtn" type="button" aria-label="Закрыть">✕</button></div>
+    <input id="markerMenuSearch" class="search markerMenu__search" type="search" placeholder="Найти категорию…" />
+    <div id="markerMenuCategories" class="markerMenu__categories"></div>
+    <div id="pointMenuActions" class="pointMenuActions" hidden>
+      <button id="pointMenuEdit" class="btn" type="button">Редактировать метку</button>
+      <button id="pointMenuDelete" class="btn danger" type="button">Удалить метку</button>
+    </div>
+    <div id="markerMenuFoot" class="markerMenu__foot">Выберите категорию, чтобы поставить метку</div>
+  </div>
+
+  <div id="adminModal" class="modal" aria-hidden="true">
+    <div class="modal__backdrop" data-close></div>
+    <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
+      <div class="modal__header">
+        <div id="adminModalTitle" class="modal__title">Редактор</div>
+        <button class="iconBtn" type="button" data-close aria-label="Закрыть">✕</button>
+      </div>
+      <div id="adminModalBody" class="modal__body"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+          crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./supabase-config.js?v=2026-12-16-14"></script>
+  <script src="./data.js?v=2026-12-16-14"></script>
+  <script src="./app.js?v=2026-12-16-14"></script>
+</body>
+</html>

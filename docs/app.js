@@ -1,0 +1,1807 @@
+let IMG_W = 3734;
+let IMG_H = 5600;
+let bounds = [[0, 0], [IMG_H, IMG_W]];
+
+const map = L.map("map", {
+  crs: L.CRS.Simple,
+  minZoom: -2,
+  maxZoom: 4,
+  zoomControl: false,
+  attributionControl: false,
+  preferCanvas: true
+});
+L.control.zoom({ position: "bottomright" }).addTo(map);
+
+
+map.getContainer().style.background = "#0b0e16";
+
+let mapOverlay = L.imageOverlay("map.webp", bounds, { interactive: false }).addTo(map);
+map.fitBounds(bounds);
+
+map.setMaxBounds(bounds);
+map.options.maxBoundsViscosity = 1.0;
+
+const $categories = document.getElementById("categories");
+const $search = document.getElementById("search");
+const $stats = document.getElementById("stats");
+const $sidebar = document.getElementById("sidebar");
+const $filtersToggle = document.getElementById("filtersToggle");
+const $sidebarClose = document.getElementById("sidebarClose");
+const $markerMenu = document.getElementById("markerMenu");
+const $markerMenuCategories = document.getElementById("markerMenuCategories");
+const $markerMenuSearch = document.getElementById("markerMenuSearch");
+const $markerMenuClose = document.getElementById("markerMenuClose");
+const $markerMenuTitle = document.getElementById("markerMenuTitle");
+const $markerMenuFoot = document.getElementById("markerMenuFoot");
+const $pointMenuActions = document.getElementById("pointMenuActions");
+const $pointMenuEdit = document.getElementById("pointMenuEdit");
+const $pointMenuDelete = document.getElementById("pointMenuDelete");
+
+const $clearCatsBtn = document.getElementById("clearCatsBtn");
+const $checkCatsBtn = document.getElementById("checkCatsBtn");
+const $presetSelect = document.getElementById("presetSelect");
+const $presetNewBtn = document.getElementById("presetNewBtn");
+const $presetApplyBtn = document.getElementById("presetApplyBtn");
+const $presetSaveBtn = document.getElementById("presetSaveBtn");
+const $presetDeleteBtn = document.getElementById("presetDeleteBtn");
+
+$clearCatsBtn?.addEventListener("click", disableAllCategories);
+$checkCatsBtn?.addEventListener("click", enableAllCategories);
+
+function setFilterPanelOpen(open) {
+  $sidebar?.classList.toggle("sidebar--open", !!open);
+  $filtersToggle?.setAttribute("aria-expanded", String(!!open));
+}
+$filtersToggle?.addEventListener("click", () => setFilterPanelOpen(!$sidebar?.classList.contains("sidebar--open")));
+$sidebarClose?.addEventListener("click", () => setFilterPanelOpen(false));
+
+const $adminToggle = document.getElementById("adminToggle");
+const $authButton = document.getElementById("authButton");
+const $addCategoryBtn = document.getElementById("addCategoryBtn");
+const $exportBtn = document.getElementById("exportBtn");
+const $uploadMapBtn = document.getElementById("uploadMapBtn");
+const $mapImageInput = document.getElementById("mapImageInput");
+const $backupExportBtn = document.getElementById("backupExportBtn");
+const $backupImportBtn = document.getElementById("backupImportBtn");
+const $backupImportInput = document.getElementById("backupImportInput");
+const $resetLocalBtn = document.getElementById("resetLocalBtn");
+const $addFolderBtn = document.getElementById("addFolderBtn");
+const $folderHelp = document.getElementById("folderHelp");
+const $adminBar = document.querySelector(".adminBar");
+
+const $modal = document.getElementById("adminModal");
+const $modalBody = document.getElementById("adminModalBody");
+const $modalTitle = document.getElementById("adminModalTitle");
+
+const STORAGE_POINTS = "admap_points_v1";
+const STORAGE_CAT_ORDER = "admap_cat_order_v1";
+const STORAGE_CAT_META = "admap_cat_meta_v1";
+const STORAGE_CAT_FOLDERS = "buzmap_category_folders_v1";
+const STORAGE_CAT_ASSIGNMENTS = "buzmap_category_folder_assignments_v1";
+const STORAGE_CAT_FOLDERS_COLLAPSED = "buzmap_category_folders_collapsed_v1";
+const STORAGE_PRESETS = "buzmap_category_presets_v1";
+
+const ASSET_VERSION = "2026-12-16-14";
+const POINTS_URL = `points.json?v=${ASSET_VERSION}`;
+const CAT_META_URL = `categoryMeta.json?v=${ASSET_VERSION}`;
+const CAT_ORDER_URL = `categoryOrder.json?v=${ASSET_VERSION}`;
+const CAT_FOLDERS_URL = `categoryFolders.json?v=${ASSET_VERSION}`;
+const CAT_ASSIGNMENTS_URL = `categoryAssignments.json?v=${ASSET_VERSION}`;
+const MAP_DATA_URL = `map-data.json?v=${ASSET_VERSION}`;
+const SUPABASE_URL = window.PUTEVOY_SUPABASE?.url || "";
+const SUPABASE_PUBLISHABLE_KEY = window.PUTEVOY_SUPABASE?.publishableKey || "";
+const supabaseClient = window.supabase?.createClient && SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+  : null;
+const ASSET_BUCKET = "map-assets";
+let currentUser = null;
+let currentRole = null;
+let editorAuthorized = false;
+let isAdmin = false;
+let cloudReady = false;
+let cloudSaveTimer = null;
+let cloudSaveInFlight = false;
+let cloudSaveAgain = false;
+let initialMapState = null;
+const dirtyAssetKeys = new Set();
+let supabaseSetupError = false;
+let categoryOrder = [];
+let categoryMeta = {};
+let categoryFolders = [];
+let categoryFolderAssignments = {};
+let collapsedCategoryFolders = new Set();
+let pendingPoint = null;
+let pendingMarkerId = null;
+let markerMenuQuery = "";
+let categoryPresets = [];
+
+function categoryFolderId(category) {
+  const assigned = categoryFolderAssignments?.[category];
+  return categoryFolders.some(folder => folder.id === assigned) ? assigned : "__unfiled__";
+}
+
+function folderTitle(folderId) {
+  return categoryFolders.find(folder => folder.id === folderId)?.name || "Разное";
+}
+
+function reorderCategoryFolder(folderId, direction) {
+  const index = categoryFolders.findIndex(folder => folder.id === folderId);
+  const next = index + direction;
+  if (index < 0 || next < 0 || next >= categoryFolders.length) return;
+  [categoryFolders[index], categoryFolders[next]] = [categoryFolders[next], categoryFolders[index]];
+  saveLocalState();
+  buildCategories(rawPoints);
+}
+
+function moveCategoryFolderBefore(sourceId, targetId) {
+  const sourceIndex = categoryFolders.findIndex(folder => folder.id === sourceId);
+  const originalTargetIndex = categoryFolders.findIndex(folder => folder.id === targetId);
+  if (sourceIndex < 0 || originalTargetIndex < 0 || sourceIndex === originalTargetIndex) return;
+  const [folder] = categoryFolders.splice(sourceIndex, 1);
+  const targetIndex = categoryFolders.findIndex(item => item.id === targetId);
+  categoryFolders.splice(sourceIndex < originalTargetIndex ? targetIndex + 1 : targetIndex, 0, folder);
+  saveLocalState();
+  buildCategories(rawPoints);
+}
+
+function moveCategoryToFolder(category, folderId) {
+  if (!categoryOrder.includes(category)) return;
+  if (folderId === "__unfiled__") delete categoryFolderAssignments[category];
+  else if (categoryFolders.some(folder => folder.id === folderId)) categoryFolderAssignments[category] = folderId;
+  else return;
+  saveLocalState();
+  buildCategories(rawPoints);
+}
+
+function syncFolderCheckboxes() {
+  $categories?.querySelectorAll("input[data-folder-toggle]").forEach(input => {
+    const folderId = input.getAttribute("data-folder-toggle");
+    const categories = [...$categories.querySelectorAll("input[type=checkbox][data-cat]")]
+      .filter(categoryInput => categoryFolderId(categoryInput.getAttribute("data-cat")) === folderId);
+    const checkedCount = categories.filter(categoryInput => enabledCategories.has(categoryInput.getAttribute("data-cat"))).length;
+    input.checked = categories.length > 0 && checkedCount === categories.length;
+    input.indeterminate = checkedCount > 0 && checkedCount < categories.length;
+    input.disabled = categories.length === 0;
+  });
+}
+
+function createCategoryFolder() {
+  const name = prompt("Название папки категорий");
+  if (!name?.trim()) return;
+  if (name.trim().toLocaleLowerCase("ru") === "разное") {
+    alert("«Разное» — системная папка для категорий без папки.");
+    return;
+  }
+  if (categoryFolders.some(folder => folder.name.toLocaleLowerCase("ru") === name.trim().toLocaleLowerCase("ru"))) {
+    alert("Папка с таким названием уже есть.");
+    return;
+  }
+  categoryFolders.push({ id: `folder-${crypto.randomUUID()}`, name: name.trim() });
+  saveLocalState();
+  buildCategories(rawPoints);
+}
+
+function renameCategoryFolder(folderId) {
+  const folder = categoryFolders.find(item => item.id === folderId);
+  if (!folder) return;
+  const name = prompt("Новое название папки", folder.name);
+  if (!name?.trim()) return;
+  if (name.trim().toLocaleLowerCase("ru") === "разное") {
+    alert("«Разное» зарезервировано для категорий без папки.");
+    return;
+  }
+  folder.name = name.trim();
+  saveLocalState();
+  buildCategories(rawPoints);
+}
+
+function deleteCategoryFolder(folderId) {
+  categoryFolders = categoryFolders.filter(folder => folder.id !== folderId);
+  collapsedCategoryFolders.delete(folderId);
+  for (const [category, assignedFolder] of Object.entries(categoryFolderAssignments)) {
+    if (assignedFolder === folderId) delete categoryFolderAssignments[category];
+  }
+  saveLocalState();
+  buildCategories(rawPoints);
+}
+
+$addFolderBtn?.addEventListener("click", () => {
+  if (isAdmin) createCategoryFolder();
+});
+
+function renderCategoryPresets() {
+  if (!$presetSelect) return;
+  const selected = $presetSelect.value;
+  $presetSelect.innerHTML = `<option value="">Выберите набор меток</option>` + categoryPresets.map(preset =>
+    `<option value="${esc(preset.id)}">${esc(preset.name)}</option>`
+  ).join("");
+  if (categoryPresets.some(preset => preset.id === selected)) $presetSelect.value = selected;
+  const hasSelection = !!$presetSelect.value;
+  if ($presetApplyBtn) $presetApplyBtn.disabled = !hasSelection;
+  if ($presetSaveBtn) $presetSaveBtn.disabled = !hasSelection;
+  if ($presetDeleteBtn) $presetDeleteBtn.disabled = !hasSelection;
+}
+
+function saveCategoryPresets() {
+  localStorage.setItem(STORAGE_PRESETS, JSON.stringify(categoryPresets));
+}
+
+function currentEnabledCategoryIds() {
+  return [...enabledCategories].filter(category => category !== "other");
+}
+
+function applyCategoryPreset(id) {
+  const preset = categoryPresets.find(item => item.id === id);
+  if (!preset) return;
+  enabledCategories.clear();
+  const valid = new Set([...categoryOrder, ...Object.keys(categoryMeta), ...rawPoints.map(point => point.category)]);
+  for (const category of preset.categories) if (category !== "other" && valid.has(category)) enabledCategories.add(category);
+  userForcedNone = enabledCategories.size === 0;
+  $categories.querySelectorAll("input[type=checkbox][data-cat]").forEach(input => {
+    input.checked = enabledCategories.has(input.getAttribute("data-cat"));
+  });
+  syncFolderCheckboxes();
+  applyFiltersAndRender();
+}
+
+$presetSelect?.addEventListener("change", renderCategoryPresets);
+$presetApplyBtn?.addEventListener("click", () => applyCategoryPreset($presetSelect?.value));
+$presetNewBtn?.addEventListener("click", () => {
+  const name = prompt("Название пресета");
+  if (!name?.trim()) return;
+  const preset = { id: crypto.randomUUID(), name: name.trim(), categories: currentEnabledCategoryIds() };
+  categoryPresets.push(preset);
+  saveCategoryPresets();
+  renderCategoryPresets();
+  $presetSelect.value = preset.id;
+  renderCategoryPresets();
+});
+$presetSaveBtn?.addEventListener("click", () => {
+  const preset = categoryPresets.find(item => item.id === $presetSelect.value);
+  if (!preset) return;
+  preset.categories = currentEnabledCategoryIds();
+  saveCategoryPresets();
+});
+$presetDeleteBtn?.addEventListener("click", () => {
+  const id = $presetSelect?.value;
+  if (!id) return;
+  categoryPresets = categoryPresets.filter(preset => preset.id !== id);
+  saveCategoryPresets();
+  renderCategoryPresets();
+});
+
+const ASSET_DB_NAME = "admap_user_assets_v1";
+const ASSET_STORE_NAME = "assets";
+const ASSET_LOCAL_PREFIX = "admap_asset_v1:";
+let assetDbPromise = null;
+const assetCache = new Map();
+
+function openAssetDb() {
+  if (!assetDbPromise) {
+    assetDbPromise = new Promise((resolve, reject) => {
+      const request = indexedDB.open(ASSET_DB_NAME, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore(ASSET_STORE_NAME, { keyPath: "key" });
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  return assetDbPromise;
+}
+
+async function saveAsset(key, value) {
+  if (String(value).startsWith("data:")) {
+    const blob = imageDataUrlToBlob(value);
+    const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
+    if (!allowedTypes.has(blob.type)) throw new Error("Поддерживаются PNG, JPG, WEBP, GIF и AVIF.");
+    if (blob.size > 15 * 1024 * 1024) throw new Error("Размер изображения должен быть не больше 15 МБ.");
+  }
+  try {
+    const db = await openAssetDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(ASSET_STORE_NAME, "readwrite");
+      tx.objectStore(ASSET_STORE_NAME).put({ key, value });
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (error) {
+    try {
+      localStorage.setItem(ASSET_LOCAL_PREFIX + key, value);
+    } catch {
+      throw new Error("Браузер не смог сохранить изображение. Попробуйте файл меньшего размера.");
+    }
+  }
+  assetCache.set(key, value);
+  dirtyAssetKeys.add(key);
+}
+
+async function readAllAssets() {
+  let entries = [];
+  try {
+    const db = await openAssetDb();
+    entries = await new Promise((resolve, reject) => {
+      const request = db.transaction(ASSET_STORE_NAME, "readonly").objectStore(ASSET_STORE_NAME).getAll();
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  } catch (error) {
+    console.warn("IndexedDB недоступна, читаю локальные копии изображений:", error);
+  }
+  for (let index = 0; index < localStorage.length; index++) {
+    const storageKey = localStorage.key(index);
+    if (storageKey?.startsWith(ASSET_LOCAL_PREFIX)) {
+      entries.push({ key: storageKey.slice(ASSET_LOCAL_PREFIX.length), value: localStorage.getItem(storageKey) });
+    }
+  }
+  return entries;
+}
+
+async function clearSavedAssets() {
+  try {
+    const db = await openAssetDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(ASSET_STORE_NAME, "readwrite");
+      tx.objectStore(ASSET_STORE_NAME).clear();
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (error) {
+    console.warn("IndexedDB недоступна при сбросе картинок:", error);
+  }
+  for (let index = localStorage.length - 1; index >= 0; index--) {
+    const storageKey = localStorage.key(index);
+    if (storageKey?.startsWith(ASSET_LOCAL_PREFIX)) localStorage.removeItem(storageKey);
+  }
+  assetCache.clear();
+  dirtyAssetKeys.clear();
+}
+
+async function removeSavedAsset(key) {
+  try {
+    const db = await openAssetDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(ASSET_STORE_NAME, "readwrite");
+      tx.objectStore(ASSET_STORE_NAME).delete(key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (error) {
+    console.warn(`Не удалось удалить локальный ресурс ${key}:`, error);
+  }
+  localStorage.removeItem(ASSET_LOCAL_PREFIX + key);
+  assetCache.delete(key);
+  dirtyAssetKeys.delete(key);
+}
+
+function readImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error || new Error("Не удалось прочитать изображение"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function getImageSize(src) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+    image.onerror = () => reject(new Error("Не удалось открыть изображение"));
+    image.src = src;
+  });
+}
+
+function setMapImage(src, width, height, remapPoints = false) {
+  const oldWidth = IMG_W;
+  const oldHeight = IMG_H;
+  if (remapPoints && oldWidth > 0 && oldHeight > 0) {
+    rawPoints.forEach(point => {
+      point.x = Number((point.x * width / oldWidth).toFixed(2));
+      point.y = Number((point.y * height / oldHeight).toFixed(2));
+    });
+  }
+  IMG_W = width;
+  IMG_H = height;
+  bounds = [[0, 0], [IMG_H, IMG_W]];
+  if (mapOverlay) map.removeLayer(mapOverlay);
+  mapOverlay = L.imageOverlay(src, bounds, { interactive: false }).addTo(map);
+  map.fitBounds(bounds);
+  map.setMaxBounds(bounds);
+  map.options.maxBoundsViscosity = 1.0;
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, m => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[m]));
+}
+function norm(s) {
+  return String(s ?? "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е").trim();
+}
+function inBounds(p) {
+  const x = Number(p.x);
+  const y = Number(p.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  return x >= 0 && x <= IMG_W && y >= 0 && y <= IMG_H;
+}
+function hashColor(str) {
+  let h = 0;
+  for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  const hue = h % 360;
+  return `hsl(${hue} 70% 55%)`;
+}
+
+function setAllCategoryCheckboxes(checked) {
+  $categories?.querySelectorAll("input[type=checkbox][data-cat]").forEach(cb => {
+    cb.checked = !!checked;
+  });
+}
+
+function disableAllCategories() {
+  userForcedNone = true;
+  enabledCategories.clear();
+  setAllCategoryCheckboxes(false);
+  syncFolderCheckboxes();
+  applyFiltersAndRender();
+}
+
+function enableAllCategories() {
+  userForcedNone = false;
+  enabledCategories.clear();
+  $categories?.querySelectorAll("input[type=checkbox][data-cat]").forEach(cb => {
+    const c = cb.getAttribute("data-cat");
+    if (c) enabledCategories.add(c);
+    cb.checked = true;
+  });
+  syncFolderCheckboxes();
+  applyFiltersAndRender();
+}
+
+function safeJsonParse(text, fallback) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return fallback;
+  }
+}
+
+async function loadRemoteCategoryConfig() {
+  try {
+    const [metaR, orderR, foldersR, assignmentsR] = await Promise.all([
+      fetch(CAT_META_URL, { cache: "no-store" }),
+      fetch(CAT_ORDER_URL, { cache: "no-store" }),
+      fetch(CAT_FOLDERS_URL, { cache: "no-store" }),
+      fetch(CAT_ASSIGNMENTS_URL, { cache: "no-store" })
+    ]);
+    if (metaR.ok) {
+      const meta = await metaR.json();
+      if (meta && typeof meta === "object") categoryMeta = meta;
+    }
+    if (orderR.ok) {
+      const ord = await orderR.json();
+      if (Array.isArray(ord)) categoryOrder = ord;
+    }
+    if (foldersR.ok) {
+      const folders = await foldersR.json();
+      if (Array.isArray(folders)) categoryFolders = folders;
+    }
+    if (assignmentsR.ok) {
+      const assignments = await assignmentsR.json();
+      if (assignments && typeof assignments === "object") categoryFolderAssignments = assignments;
+    }
+  } catch (e) {
+    console.warn("Category config load failed (using defaults/local):", e);
+  }
+  delete categoryMeta.other;
+  categoryOrder = categoryOrder.filter(category => category !== "other");
+}
+
+function loadLocalState() {
+  const localOrder = safeJsonParse(localStorage.getItem(STORAGE_CAT_ORDER) || "[]", []);
+  const localMeta = safeJsonParse(localStorage.getItem(STORAGE_CAT_META) || "{}", {});
+  const hasLocalFolders = localStorage.getItem(STORAGE_CAT_FOLDERS) !== null;
+  const hasLocalAssignments = localStorage.getItem(STORAGE_CAT_ASSIGNMENTS) !== null;
+  const savedCollapsedFolders = safeJsonParse(localStorage.getItem(STORAGE_CAT_FOLDERS_COLLAPSED) || "[]", []);
+  const localFolders = safeJsonParse(localStorage.getItem(STORAGE_CAT_FOLDERS) || "[]", []);
+  const localAssignments = safeJsonParse(localStorage.getItem(STORAGE_CAT_ASSIGNMENTS) || "{}", {});
+  const savedPresets = safeJsonParse(localStorage.getItem(STORAGE_PRESETS) || "[]", []);
+  categoryPresets = Array.isArray(savedPresets) ? savedPresets.filter(p => p && typeof p.name === "string" && Array.isArray(p.categories)).map(p => ({ id: String(p.id || crypto.randomUUID()), name: p.name, categories: p.categories.filter(c => typeof c === "string" && c !== "other") })) : [];
+
+  if (Array.isArray(localOrder) && localOrder.length) categoryOrder = localOrder;
+  if (hasLocalFolders && Array.isArray(localFolders)) categoryFolders = localFolders.filter(folder => folder && typeof folder.id === "string" && typeof folder.name === "string");
+  if (hasLocalAssignments && localAssignments && typeof localAssignments === "object" && !Array.isArray(localAssignments)) categoryFolderAssignments = localAssignments;
+  if (Array.isArray(savedCollapsedFolders)) collapsedCategoryFolders = new Set(savedCollapsedFolders.filter(id => typeof id === "string"));
+
+  if (localMeta && typeof localMeta === "object" && Object.keys(localMeta).length) {
+    const packagedMeta = { ...(categoryMeta || {}) };
+    categoryMeta = { ...(categoryMeta || {}), ...localMeta };
+    // Replace legacy bundled icon paths with the current packaged category art.
+    // User-uploaded icons use the custom-icon:* asset key and remain untouched.
+    for (const [category, defaults] of Object.entries(packagedMeta)) {
+      const localIcon = localMeta?.[category]?.icon;
+      if (defaults?.icon && typeof localIcon === "string" && localIcon.startsWith("icons/")) {
+        categoryMeta[category] = { ...categoryMeta[category], icon: defaults.icon };
+      }
+    }
+  }
+  delete categoryMeta.other;
+  categoryOrder = categoryOrder.filter(category => category !== "other");
+  renderCategoryPresets();
+}
+function saveLocalState() {
+  localStorage.setItem(STORAGE_CAT_ORDER, JSON.stringify(categoryOrder));
+  localStorage.setItem(STORAGE_CAT_META, JSON.stringify(categoryMeta));
+  localStorage.setItem(STORAGE_CAT_FOLDERS, JSON.stringify(categoryFolders));
+  localStorage.setItem(STORAGE_CAT_ASSIGNMENTS, JSON.stringify(categoryFolderAssignments));
+  localStorage.setItem(STORAGE_CAT_FOLDERS_COLLAPSED, JSON.stringify([...collapsedCategoryFolders]));
+  localStorage.setItem(STORAGE_POINTS, JSON.stringify(rawPoints));
+  scheduleCloudSave();
+}
+
+function setSyncStatus(message, failed = false) {
+  const status = document.getElementById("syncStatus");
+  if (!status) return;
+  status.textContent = message;
+  status.classList.toggle("hint--error", !!failed);
+}
+
+function currentMapPayload() {
+  return {
+    format: "putevoy-atlas-state-v1",
+    points: rawPoints,
+    categoryOrder,
+    categoryMeta,
+    categoryFolders,
+    categoryFolderAssignments,
+    mapBackground: assetCache.has("mapBackground") ? "mapBackground" : null
+  };
+}
+
+function cloudAssetPath(key) {
+  if (key === "mapBackground") return "maps/main";
+  if (key.startsWith("custom-icon:")) return `icons/${key.slice("custom-icon:".length)}`;
+  if (key.startsWith("custom-description:")) return `descriptions/${key.slice("custom-description:".length)}`;
+  return "";
+}
+
+function imageDataUrlToBlob(dataUrl) {
+  const match = /^data:([^;,]+);base64,(.+)$/.exec(String(dataUrl || ""));
+  if (!match) throw new Error("Изображение не удалось прочитать для загрузки");
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+  return new Blob([bytes], { type: match[1] });
+}
+
+async function uploadPendingAssets() {
+  const payload = currentMapPayload();
+  const referenced = new Set();
+  if (payload.mapBackground) referenced.add(payload.mapBackground);
+  for (const meta of Object.values(payload.categoryMeta || {})) {
+    if (typeof meta?.icon === "string" && cloudAssetPath(meta.icon)) referenced.add(meta.icon);
+  }
+  for (const point of payload.points || []) {
+    if (typeof point?.descriptionImage === "string" && cloudAssetPath(point.descriptionImage)) referenced.add(point.descriptionImage);
+  }
+  for (const key of referenced) {
+    if (String(assetCache.get(key) || "").startsWith("data:")) dirtyAssetKeys.add(key);
+  }
+  for (const key of [...dirtyAssetKeys]) {
+    if (!referenced.has(key)) {
+      dirtyAssetKeys.delete(key);
+      continue;
+    }
+    const dataUrl = assetCache.get(key);
+    const path = cloudAssetPath(key);
+    if (!dataUrl || !path || !String(dataUrl).startsWith("data:")) continue;
+    const blob = imageDataUrlToBlob(dataUrl);
+    const { error } = await supabaseClient.storage.from(ASSET_BUCKET).upload(path, blob, {
+      upsert: true,
+      contentType: blob.type
+    });
+    if (error) throw error;
+    dirtyAssetKeys.delete(key);
+  }
+}
+
+function scheduleCloudSave() {
+  if (!supabaseClient || !cloudReady || !currentUser || !editorAuthorized) return;
+  setSyncStatus("Есть несохранённые изменения…");
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(() => { void saveCloudState(); }, 650);
+}
+
+async function saveCloudState() {
+  if (!supabaseClient || !cloudReady || !currentUser || !editorAuthorized) return;
+  if (cloudSaveInFlight) {
+    cloudSaveAgain = true;
+    return;
+  }
+  cloudSaveInFlight = true;
+  try {
+    setSyncStatus("Сохраняю общую карту…");
+    await uploadPendingAssets();
+    const { error } = await supabaseClient.from("map_state").upsert({
+      id: "main",
+      payload: currentMapPayload(),
+      updated_at: new Date().toISOString(),
+      updated_by: currentUser.id
+    }, { onConflict: "id" });
+    if (error) throw error;
+    setSyncStatus("Общая карта сохранена");
+  } catch (error) {
+    console.error("Не удалось сохранить общую карту:", error);
+    setSyncStatus(`Ошибка сохранения: ${error.message || "проверьте подключение"}`, true);
+  } finally {
+    cloudSaveInFlight = false;
+    if (cloudSaveAgain) {
+      cloudSaveAgain = false;
+      void saveCloudState();
+    }
+  }
+}
+
+async function fetchCloudMapState() {
+  if (!supabaseClient) return null;
+  const { data, error } = await supabaseClient.from("map_state").select("payload").eq("id", "main").maybeSingle();
+  if (error) {
+    supabaseSetupError = true;
+    console.warn("Общая карта пока не настроена в Supabase:", error.message);
+    return null;
+  }
+  supabaseSetupError = false;
+  return data?.payload && typeof data.payload === "object" ? data.payload : null;
+}
+
+function applyCloudMapPayload(payload) {
+  if (Array.isArray(payload.points)) rawPoints = preparePoints(payload.points);
+  if (Array.isArray(payload.categoryOrder)) categoryOrder = payload.categoryOrder.filter(category => category !== "other");
+  if (payload.categoryMeta && typeof payload.categoryMeta === "object") categoryMeta = { ...payload.categoryMeta };
+  if (Array.isArray(payload.categoryFolders)) categoryFolders = payload.categoryFolders;
+  if (payload.categoryFolderAssignments && typeof payload.categoryFolderAssignments === "object") {
+    categoryFolderAssignments = payload.categoryFolderAssignments;
+  }
+  delete categoryMeta.other;
+}
+
+async function hydrateCloudAssets(payload) {
+  if (payload.mapBackground !== "mapBackground") {
+    assetCache.delete("mapBackground");
+    setMapImage("map.webp", 3734, 5600);
+  }
+  const refs = new Set();
+  if (payload.mapBackground === "mapBackground") refs.add("mapBackground");
+  for (const category of Object.values(payload.categoryMeta || {})) {
+    if (typeof category?.icon === "string" && cloudAssetPath(category.icon)) refs.add(category.icon);
+  }
+  for (const point of payload.points || []) {
+    if (typeof point?.descriptionImage === "string" && cloudAssetPath(point.descriptionImage)) refs.add(point.descriptionImage);
+  }
+  for (const key of refs) {
+    const path = cloudAssetPath(key);
+    const { data } = supabaseClient.storage.from(ASSET_BUCKET).getPublicUrl(path);
+    if (data?.publicUrl) assetCache.set(key, data.publicUrl);
+  }
+  const mapUrl = assetCache.get("mapBackground");
+  if (mapUrl) {
+    const { width, height } = await getImageSize(mapUrl);
+    setMapImage(mapUrl, width, height);
+  }
+}
+
+function clearLocalState() {
+  localStorage.removeItem(STORAGE_POINTS);
+  localStorage.removeItem(STORAGE_CAT_ORDER);
+  localStorage.removeItem(STORAGE_CAT_META);
+  localStorage.removeItem(STORAGE_CAT_FOLDERS);
+  localStorage.removeItem(STORAGE_CAT_ASSIGNMENTS);
+  localStorage.removeItem(STORAGE_CAT_FOLDERS_COLLAPSED);
+}
+
+let rawPoints = [];
+let visiblePoints = [];
+let droppedOutOfBounds = 0;
+
+let userForcedNone = false;
+
+const enabledCategories = new Set();
+let searchQuery = "";
+
+const iconCache = new Map();
+function getLeafletIcon(iconPath) {
+  if (!iconPath) return null;
+  if (iconCache.has(iconPath)) return iconCache.get(iconPath);
+
+  const icon = L.icon({
+    iconUrl: assetCache.get(iconPath) || iconPath,
+    iconSize: [39, 39],
+    iconAnchor: [20, 20],
+    popupAnchor: [0, -18]
+  });
+
+  iconCache.set(iconPath, icon);
+  return icon;
+}
+
+function getCategoryTitle(cat) {
+  return (categoryMeta?.[cat]?.title) || cat;
+}
+
+function getDotDivIcon(color) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="marker" style="background:${color}"></div>`,
+    iconSize: [14, 14],
+    iconAnchor: [7, 7],
+    popupAnchor: [0, -10]
+  });
+}
+
+const markersLayer = L.layerGroup().addTo(map);
+
+function preparePoints(points) {
+  droppedOutOfBounds = 0;
+
+  const iconVotes = new Map();
+  for (const point of points) {
+    const category = !point.category || point.category === "other" ? "building" : point.category;
+    if (!point.icon) continue;
+    if (!iconVotes.has(category)) iconVotes.set(category, new Map());
+    const votes = iconVotes.get(category);
+    votes.set(point.icon, (votes.get(point.icon) || 0) + 1);
+  }
+  for (const [category, votes] of iconVotes) {
+    if (categoryMeta?.[category]?.icon) continue;
+    const defaultIcon = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (defaultIcon) categoryMeta[category] = { ...(categoryMeta[category] || {}), icon: defaultIcon };
+  }
+
+  const cleaned = [];
+  for (const p of points) {
+    if (!inBounds(p)) {
+      droppedOutOfBounds++;
+      continue;
+    }
+    cleaned.push({
+      id: p.id ?? crypto.randomUUID(),
+      name: p.name ?? "",
+      desc: p.desc ?? "",
+      category: !p.category || p.category === "other" ? "building" : p.category,
+      descriptionImage: p.descriptionImage ?? null,
+      x: Number(p.x),
+      y: Number(p.y)
+    });
+  }
+  return cleaned;
+}
+
+function buildCategories(points) {
+  delete categoryMeta.other;
+  categoryOrder = categoryOrder.filter(category => category !== "other");
+  const counts = new Map();
+  for (const p of points) {
+    const c = p.category || "building";
+    counts.set(c, (counts.get(c) || 0) + 1);
+  }
+
+  if (enabledCategories.size === 0 && !userForcedNone) {
+    for (const c of counts.keys()) enabledCategories.add(c);
+  }
+
+  const catsNow = [...new Set([
+    ...counts.keys(),
+    ...(Array.isArray(categoryOrder) ? categoryOrder : []),
+    ...Object.keys(categoryMeta || {})
+  ])];
+  if (!Array.isArray(categoryOrder) || categoryOrder.length === 0) {
+    categoryOrder = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
+  } else {
+    for (const c of catsNow) if (!categoryOrder.includes(c)) categoryOrder.push(c);
+    categoryOrder = categoryOrder.filter(c => catsNow.includes(c));
+  }
+
+  $categories.innerHTML = "";
+  const groups = [
+    ...categoryFolders.map(folder => ({ id: folder.id, name: folder.name, removable: true })),
+    { id: "__unfiled__", name: "Разное", removable: false }
+  ];
+
+  for (const group of groups) {
+    const folderIndex = categoryFolders.findIndex(folder => folder.id === group.id);
+    const categories = categoryOrder.filter(category => categoryFolderId(category) === group.id);
+    if (!categories.length && !group.removable) continue;
+    const folderSection = document.createElement("section");
+    folderSection.className = "catFolder" + (collapsedCategoryFolders.has(group.id) ? " catFolder--collapsed" : "");
+    const enabledCount = categories.filter(category => enabledCategories.has(category)).length;
+    folderSection.innerHTML = `
+      <div class="catFolder__head">
+        <label class="catFolder__toggle" title="Показать или скрыть все категории в папке">
+          <input type="checkbox" data-folder-toggle="${esc(group.id)}" ${categories.length && enabledCount === categories.length ? "checked" : ""} ${categories.length ? "" : "disabled"}/>
+        </label>
+        ${isAdmin && group.removable ? `<span class="catFolder__drag" draggable="true" title="Перетащите папку, чтобы изменить порядок">⠿</span>` : ""}
+        <span class="catFolder__glyph" aria-hidden="true">▰</span>
+        <strong class="catFolder__name">${esc(group.name)}</strong>
+        <span class="catFolder__count">${categories.length}</span>
+        <button class="iconBtn catFolder__collapse" type="button" data-folder-collapse="${esc(group.id)}" aria-expanded="${!collapsedCategoryFolders.has(group.id)}" aria-label="${collapsedCategoryFolders.has(group.id) ? "Развернуть" : "Свернуть"} папку ${esc(group.name)}" title="Свернуть или развернуть">${collapsedCategoryFolders.has(group.id) ? "⌄" : "⌃"}</button>
+        ${isAdmin && group.removable ? `<div class="catFolder__actions"><button class="iconBtn" type="button" data-folder-act="up" title="Поднять папку выше" ${folderIndex === 0 ? "disabled" : ""}>↑</button><button class="iconBtn" type="button" data-folder-act="down" title="Опустить папку ниже" ${folderIndex === categoryFolders.length - 1 ? "disabled" : ""}>↓</button><button class="iconBtn" type="button" data-folder-act="rename" title="Переименовать папку">✎</button><button class="iconBtn iconBtn--danger" type="button" data-folder-act="delete" title="Удалить папку">🗑</button></div>` : ""}
+      </div>
+    `;
+    const header = folderSection.querySelector(".catFolder__head");
+    if (isAdmin && group.removable) {
+      header.querySelector(".catFolder__drag")?.addEventListener("dragstart", event => {
+        event.dataTransfer.setData("application/x-buzmap-folder", group.id);
+        event.dataTransfer.effectAllowed = "move";
+      });
+      header.querySelector(".catFolder__drag")?.addEventListener("dragend", () => folderSection.classList.remove("catFolder--drop-target"));
+      header.querySelector('[data-folder-act="up"]')?.addEventListener("click", () => reorderCategoryFolder(group.id, -1));
+      header.querySelector('[data-folder-act="down"]')?.addEventListener("click", () => reorderCategoryFolder(group.id, 1));
+      header.querySelector('[data-folder-act="rename"]')?.addEventListener("click", () => renameCategoryFolder(group.id));
+      header.querySelector('[data-folder-act="delete"]')?.addEventListener("click", () => deleteCategoryFolder(group.id));
+      header.addEventListener("dragover", event => {
+        const types = [...(event.dataTransfer?.types || [])];
+        if (types.includes("application/x-buzmap-category") || types.includes("application/x-buzmap-folder")) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          folderSection.classList.add("catFolder--drop-target");
+        }
+      });
+      header.addEventListener("dragleave", event => {
+        if (!header.contains(event.relatedTarget)) folderSection.classList.remove("catFolder--drop-target");
+      });
+      header.addEventListener("drop", event => {
+        event.preventDefault();
+        folderSection.classList.remove("catFolder--drop-target");
+        const category = event.dataTransfer.getData("application/x-buzmap-category");
+        const sourceFolder = event.dataTransfer.getData("application/x-buzmap-folder");
+        if (category) moveCategoryToFolder(category, group.id);
+        else if (sourceFolder && group.removable) moveCategoryFolderBefore(sourceFolder, group.id);
+      });
+    }
+    if (isAdmin && !group.removable) {
+      header.addEventListener("dragover", event => {
+        if ([...(event.dataTransfer?.types || [])].includes("application/x-buzmap-category")) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "move";
+          folderSection.classList.add("catFolder--drop-target");
+        }
+      });
+      header.addEventListener("dragleave", event => {
+        if (!header.contains(event.relatedTarget)) folderSection.classList.remove("catFolder--drop-target");
+      });
+      header.addEventListener("drop", event => {
+        const category = event.dataTransfer.getData("application/x-buzmap-category");
+        if (!category) return;
+        event.preventDefault();
+        folderSection.classList.remove("catFolder--drop-target");
+        moveCategoryToFolder(category, "__unfiled__");
+      });
+    }
+    header.querySelector(".catFolder__collapse")?.addEventListener("click", () => {
+      if (collapsedCategoryFolders.has(group.id)) collapsedCategoryFolders.delete(group.id);
+      else collapsedCategoryFolders.add(group.id);
+      saveLocalState();
+      folderSection.classList.toggle("catFolder--collapsed", collapsedCategoryFolders.has(group.id));
+      const button = header.querySelector(".catFolder__collapse");
+      const expanded = !collapsedCategoryFolders.has(group.id);
+      button.setAttribute("aria-expanded", String(expanded));
+      button.setAttribute("aria-label", `${expanded ? "Свернуть" : "Развернуть"} папку ${group.name}`);
+      button.textContent = expanded ? "⌃" : "⌄";
+    });
+
+    for (const cat of categories) {
+      const count = counts.get(cat) || 0;
+      const color = hashColor(cat);
+      const row = document.createElement("div");
+      row.className = "cat" + (isAdmin ? " cat--draggable" : "");
+      row.setAttribute("data-cat", cat);
+      row.draggable = !!isAdmin;
+      row.innerHTML = `
+        ${isAdmin ? `<div class="cat__drag" title="Перетащите в папку или для сортировки">⠿</div>` : ""}
+        <div class="cat__left"><div class="dot" style="background:${color}"></div><div class="cat__name">${esc(getCategoryTitle(cat))}</div></div>
+        <div class="cat__count">${count}</div>
+        <label class="cat__toggle" title="Показать/скрыть категорию"><input type="checkbox" data-cat="${esc(cat)}" ${enabledCategories.has(cat) ? "checked" : ""}/></label>
+        ${isAdmin ? `<div class="cat__actions"><button class="iconBtn" type="button" data-act="edit" title="Настроить категорию">✎</button><button class="iconBtn iconBtn--danger" type="button" data-act="del" title="Удалить категорию">🗑</button></div>` : ""}
+      `;
+      if (isAdmin) {
+        row.addEventListener("dragstart", e => { row.classList.add("cat--dragging"); e.dataTransfer.setData("text/plain", cat); e.dataTransfer.setData("application/x-buzmap-category", cat); e.dataTransfer.effectAllowed = "move"; });
+        row.addEventListener("dragend", () => row.classList.remove("cat--dragging"));
+        row.addEventListener("dragover", e => e.preventDefault());
+        row.addEventListener("drop", e => {
+          e.preventDefault();
+          const from = e.dataTransfer.getData("text/plain");
+          const a = categoryOrder.indexOf(from), b = categoryOrder.indexOf(cat);
+          if (!from || from === cat || a < 0 || b < 0) return;
+          categoryOrder.splice(a, 1); categoryOrder.splice(b, 0, from);
+          saveLocalState(); buildCategories(rawPoints);
+        });
+        row.querySelector('[data-act="edit"]')?.addEventListener("click", e => { e.stopPropagation(); openCategoryEditor(cat); });
+        row.querySelector('[data-act="del"]')?.addEventListener("click", e => { e.stopPropagation(); deleteCategory(cat); });
+      }
+      folderSection.appendChild(row);
+    }
+    $categories.appendChild(folderSection);
+  }
+
+  $categories.querySelectorAll("input[type=checkbox][data-folder-toggle]").forEach(input => {
+    input.addEventListener("change", () => {
+      const folderId = input.getAttribute("data-folder-toggle");
+      for (const category of categoryOrder.filter(item => categoryFolderId(item) === folderId)) {
+        if (input.checked) enabledCategories.add(category);
+        else enabledCategories.delete(category);
+      }
+      userForcedNone = enabledCategories.size === 0;
+      $categories.querySelectorAll("input[type=checkbox][data-cat]").forEach(categoryInput => {
+        categoryInput.checked = enabledCategories.has(categoryInput.getAttribute("data-cat"));
+      });
+      syncFolderCheckboxes();
+      applyFiltersAndRender();
+    });
+  });
+
+  $categories.querySelectorAll("input[type=checkbox][data-cat]").forEach(cb => {
+    cb.addEventListener("change", (e) => {
+      const c = e.target.getAttribute("data-cat");
+      if (!c) return;
+      if (e.target.checked) enabledCategories.add(c);
+      else enabledCategories.delete(c);
+      userForcedNone = enabledCategories.size === 0;
+      syncFolderCheckboxes();
+      applyFiltersAndRender();
+    });
+  });
+  syncFolderCheckboxes();
+  renderCategoryPresets();
+}
+
+function renderMarkerMenuCategories() {
+  if (!$markerMenuCategories) return;
+  const cats = new Set([
+    ...(Array.isArray(categoryOrder) ? categoryOrder : []),
+    ...rawPoints.map(point => point.category || "building"),
+    ...Object.keys(categoryMeta || {})
+  ]);
+  cats.delete("other");
+  const ordered = [
+    ...(Array.isArray(categoryOrder) ? categoryOrder.filter(cat => cats.has(cat)) : []),
+    ...[...cats].filter(cat => !categoryOrder.includes(cat)).sort((a, b) => getCategoryTitle(a).localeCompare(getCategoryTitle(b), "ru"))
+  ];
+  const counts = new Map();
+  for (const point of rawPoints) counts.set(point.category || "building", (counts.get(point.category || "building") || 0) + 1);
+  const filtered = ordered.filter(cat => {
+    const query = markerMenuQuery;
+    return !query || norm(cat).includes(query) || norm(getCategoryTitle(cat)).includes(query);
+  });
+
+  $markerMenuCategories.innerHTML = filtered.map(cat => {
+    const iconPath = categoryMeta?.[cat]?.icon || "";
+    const iconUrl = iconPath ? (assetCache.get(iconPath) || iconPath) : "";
+    const color = hashColor(cat);
+    const markerIcon = iconUrl
+      ? `<span class="markerChoice__icon"><img src="${esc(iconUrl)}" alt=""></span>`
+      : `<span class="markerChoice__dot" style="--marker-color:${color}"></span>`;
+    return `<button class="markerChoice" type="button" role="menuitem" data-place-category="${esc(cat)}">
+      ${markerIcon}<span class="markerChoice__copy"><b>${esc(getCategoryTitle(cat))}</b><small>${counts.get(cat) || 0} меток</small></span><span class="markerChoice__plus">+</span>
+    </button>`;
+  }).join("") || `<div class="markerMenu__empty">Категории не найдены</div>`;
+}
+
+function positionMarkerMenu(event) {
+  const nativeEvent = event.originalEvent;
+  const x = nativeEvent?.clientX ?? 12;
+  const y = nativeEvent?.clientY ?? 12;
+  $markerMenu.style.left = `${x}px`;
+  $markerMenu.style.top = `${y}px`;
+  $markerMenu.classList.add("markerMenu--open");
+  $markerMenu.setAttribute("aria-hidden", "false");
+  const rect = $markerMenu.getBoundingClientRect();
+  const left = Math.max(12, Math.min(x, window.innerWidth - rect.width - 12));
+  const top = Math.max(12, Math.min(y, window.innerHeight - rect.height - 12));
+  $markerMenu.style.left = `${left}px`;
+  $markerMenu.style.top = `${top}px`;
+}
+
+function openMarkerMenu(event) {
+  if (!editorAuthorized || !isAdmin || !$markerMenu) return;
+  const eventTarget = event.originalEvent?.target;
+  const hitMarker = eventTarget && markersLayer.getLayers().find(layer => layer.getElement()?.contains(eventTarget));
+  if (hitMarker) {
+    const point = rawPoints.find(item => item.id === hitMarker._buzPointId);
+    if (point) return openPointActionsMenu(event, point);
+  }
+  event.originalEvent?.preventDefault();
+  pendingMarkerId = null;
+  pendingPoint = { x: event.latlng.lng, y: event.latlng.lat };
+  markerMenuQuery = "";
+  if ($markerMenuTitle) $markerMenuTitle.textContent = "Выберите категорию";
+  if ($markerMenuFoot) $markerMenuFoot.textContent = "Нажмите на категорию, чтобы поставить метку";
+  if ($markerMenuSearch) {
+    $markerMenuSearch.hidden = false;
+    $markerMenuSearch.value = "";
+  }
+  if ($markerMenuCategories) $markerMenuCategories.hidden = false;
+  if ($pointMenuActions) $pointMenuActions.hidden = true;
+  renderMarkerMenuCategories();
+  positionMarkerMenu(event);
+  $markerMenuSearch?.focus();
+}
+
+function openPointActionsMenu(event, point) {
+  if (!editorAuthorized || !isAdmin || !$markerMenu) return;
+  event.originalEvent?.preventDefault();
+  event.originalEvent?.stopPropagation();
+  pendingPoint = null;
+  pendingMarkerId = point.id;
+  if ($markerMenuTitle) $markerMenuTitle.textContent = point.name || getCategoryTitle(point.category);
+  if ($markerMenuFoot) $markerMenuFoot.textContent = "Действие применится к выбранной метке";
+  if ($markerMenuSearch) $markerMenuSearch.hidden = true;
+  if ($markerMenuCategories) $markerMenuCategories.hidden = true;
+  if ($pointMenuActions) $pointMenuActions.hidden = false;
+  positionMarkerMenu(event);
+}
+
+function closeMarkerMenu() {
+  $markerMenu?.classList.remove("markerMenu--open");
+  $markerMenu?.setAttribute("aria-hidden", "true");
+  pendingPoint = null;
+  pendingMarkerId = null;
+}
+
+function pointMatches(p) {
+  if (!enabledCategories.has(p.category)) return false;
+  if (!searchQuery) return true;
+
+  const q = searchQuery;
+  return (
+    norm(p.name).includes(q) ||
+    norm(p.desc).includes(q) ||
+    norm(p.category).includes(q) ||
+    norm(getCategoryTitle(p.category)).includes(q)
+  );
+}
+
+function applyFiltersAndRender() {
+  visiblePoints = rawPoints.filter(pointMatches);
+
+  const total = rawPoints.length;
+  const visible = visiblePoints.length;
+  $stats.textContent =
+    `Точек: ${total}. Видимо: ${visible}` +
+    (droppedOutOfBounds ? `. Отброшено вне карты: ${droppedOutOfBounds}` : "");
+
+  markersLayer.clearLayers();
+
+  for (const p of visiblePoints) {
+    const latlng = [p.y, p.x];
+    const color = hashColor(p.category || "building");
+    const iconPath = categoryMeta?.[p.category]?.icon;
+    const icon = iconPath ? getLeafletIcon(iconPath) : getDotDivIcon(color);
+
+    const m = L.marker(latlng, {
+      icon,
+      draggable: !!isAdmin,
+      keyboard: false
+    }).addTo(markersLayer);
+    m._buzPointId = p.id;
+
+    const title = p.name || getCategoryTitle(p.category) || p.category;
+    const description = String(p.desc || "").split(/\r?\n/).map(esc).join("<br>");
+    const descriptionImage = p.descriptionImage ? (assetCache.get(p.descriptionImage) || p.descriptionImage) : "";
+    const popupHtml = `
+      <b>${esc(title)}</b>
+      ${description ? `<div class="popupDescription">${description}</div>` : ""}
+      ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="Картинка к точке">` : ""}
+      ${isAdmin ? `<hr style="opacity:.2"><button data-edit-point="${esc(p.id)}" style="padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;">Редактировать</button>` : ""}
+    `;
+    m.bindPopup(popupHtml, {
+      maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
+      minWidth: 140,
+      maxHeight: Math.floor(window.innerHeight * 0.78),
+      autoPan: true,
+      keepInView: true
+    });
+    m.on("popupopen", event => {
+      const image = event.popup.getElement()?.querySelector(".popupDescriptionImage");
+      if (image && !image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
+    });
+
+    if (isAdmin) {
+      m.on("contextmenu", event => openPointActionsMenu(event, p));
+      m.on("dragend", () => {
+        const ll = m.getLatLng();
+        p.x = Number(ll.lng.toFixed(2));
+        p.y = Number(ll.lat.toFixed(2));
+        saveLocalState();
+        applyFiltersAndRender();
+      });
+      m.on("popupopen", (e) => {
+        const btn = e.popup.getElement()?.querySelector("button[data-edit-point]");
+        if (btn) {
+          btn.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            openPointEditor(p.id);
+          });
+        }
+      });
+    }
+  }
+}
+
+async function init() {
+  await initializeAuth();
+  await loadRemoteCategoryConfig();
+  if ((!categoryMeta || !Object.keys(categoryMeta).length) && window.AD_MAP_DATA?.categoryMeta) {
+    categoryMeta = window.AD_MAP_DATA.categoryMeta;
+  }
+  if ((!Array.isArray(categoryOrder) || !categoryOrder.length) && Array.isArray(window.AD_MAP_DATA?.categoryOrder)) {
+    categoryOrder = window.AD_MAP_DATA.categoryOrder;
+  }
+  if ((!Array.isArray(categoryFolders) || !categoryFolders.length) && Array.isArray(window.AD_MAP_DATA?.categoryFolders)) {
+    categoryFolders = window.AD_MAP_DATA.categoryFolders;
+  }
+  if ((!categoryFolderAssignments || !Object.keys(categoryFolderAssignments).length) && window.AD_MAP_DATA?.categoryFolderAssignments) {
+    categoryFolderAssignments = window.AD_MAP_DATA.categoryFolderAssignments;
+  }
+  try {
+    let data = window.AD_MAP_DATA;
+    if (location.protocol !== "file:") {
+      try {
+        const publishedResponse = await fetch(MAP_DATA_URL, { cache: "no-store" });
+        if (publishedResponse.ok) {
+          const published = await publishedResponse.json();
+          if (published.format === "ad-map-backup-v1" && Array.isArray(published.points)) {
+            data = published;
+            for (const [key, value] of Object.entries(published.assets || {})) {
+              if (typeof value === "string" && (key === "mapBackground" || key.startsWith("custom-icon:") || key.startsWith("custom-description:"))) {
+                assetCache.set(key, value);
+              }
+            }
+          }
+        }
+      } catch (error) {
+        console.warn("Опубликованная копия карты не найдена или повреждена:", error);
+      }
+    }
+    if (!data) {
+      const r = await fetch(POINTS_URL, { cache: "no-store" });
+      data = await r.json();
+    }
+    const points = Array.isArray(data) ? data : (data.points || []);
+    if (Array.isArray(data.categoryOrder)) categoryOrder = data.categoryOrder.filter(category => category !== "other");
+    if (data.categoryMeta && typeof data.categoryMeta === "object") categoryMeta = { ...data.categoryMeta };
+    if (Array.isArray(data.categoryFolders)) categoryFolders = data.categoryFolders;
+    if (data.categoryFolderAssignments && typeof data.categoryFolderAssignments === "object") categoryFolderAssignments = data.categoryFolderAssignments;
+    rawPoints = preparePoints(points);
+    const publishedMap = assetCache.get("mapBackground");
+    if (publishedMap) {
+      const { width, height } = await getImageSize(publishedMap);
+      setMapImage(publishedMap, width, height);
+    }
+    initialMapState = JSON.parse(JSON.stringify(currentMapPayload()));
+    loadLocalState();
+    const savedPoints = localStorage.getItem(STORAGE_POINTS);
+    if (savedPoints) {
+      const localPoints = safeJsonParse(savedPoints, []);
+      rawPoints = preparePoints(Array.isArray(localPoints) ? localPoints : (localPoints.points || []));
+    }
+    const localAssets = await readAllAssets();
+    for (const asset of localAssets) assetCache.set(asset.key, asset.value);
+    const savedMap = assetCache.get("mapBackground");
+    if (savedMap) {
+      const { width, height } = await getImageSize(savedMap);
+      setMapImage(savedMap, width, height);
+    }
+  } catch (err) {
+    console.error("Points load error", err);
+    $stats.textContent = "Ошибка загрузки points.json";
+    rawPoints = [];
+    initialMapState = JSON.parse(JSON.stringify(currentMapPayload()));
+  }
+
+  let cloudPayload = null;
+  try {
+    cloudPayload = await fetchCloudMapState();
+    if (cloudPayload) {
+      applyCloudMapPayload(cloudPayload);
+      await hydrateCloudAssets(cloudPayload);
+      setSyncStatus("Общая карта загружена");
+    }
+  } catch (error) {
+    console.warn("Не удалось загрузить общую карту или её изображения:", error);
+    setSyncStatus(`Не удалось загрузить общую карту: ${error.message}`, true);
+  }
+
+  cloudReady = true;
+  updateAccountUI();
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+  if (editorAuthorized && !cloudPayload) await saveCloudState();
+}
+
+$search?.addEventListener("input", (e) => {
+  searchQuery = norm(e.target.value);
+  applyFiltersAndRender();
+});
+
+function openModal(title, html) {
+  if (!$modal || !$modalBody || !$modalTitle) return;
+  $modalTitle.textContent = title;
+  $modalBody.innerHTML = html;
+  $modal.setAttribute("aria-hidden", "false");
+}
+
+function closeModal() {
+  if (!$modal) return;
+  $modal.setAttribute("aria-hidden", "true");
+  if ($modalBody) $modalBody.innerHTML = "";
+}
+
+function updateAccountUI() {
+  if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
+  if ($adminToggle) {
+    $adminToggle.hidden = false;
+    if (!currentUser) $adminToggle.textContent = "Войти для правок";
+    else if (!editorAuthorized) $adminToggle.textContent = "Доступ: просмотр";
+    else $adminToggle.textContent = isAdmin ? "Закрыть настройки" : "Настроить карту";
+    $adminToggle.classList.toggle("btn--active", isAdmin);
+  }
+  if ($adminBar) $adminBar.style.display = editorAuthorized && isAdmin ? "grid" : "none";
+  if ($folderHelp) $folderHelp.hidden = !(editorAuthorized && isAdmin);
+  if ($addCategoryBtn) $addCategoryBtn.disabled = !(editorAuthorized && isAdmin);
+  if ($addFolderBtn) $addFolderBtn.disabled = !(editorAuthorized && isAdmin);
+  if ($exportBtn) $exportBtn.disabled = !(editorAuthorized && isAdmin);
+  if ($uploadMapBtn) $uploadMapBtn.disabled = !(editorAuthorized && isAdmin);
+  if ($backupExportBtn) $backupExportBtn.disabled = !(editorAuthorized && isAdmin);
+  if ($backupImportBtn) $backupImportBtn.disabled = !(editorAuthorized && isAdmin);
+  if (supabaseSetupError) setSyncStatus("Проверьте настройку Supabase и выполните setup.sql", true);
+  else if (currentUser && !editorAuthorized) setSyncStatus("Вы вошли как зритель. Владелец может выдать доступ к правкам.");
+  else if (!currentUser) setSyncStatus("Просмотр открыт всем. Для правок войдите в аккаунт.");
+  else if (editorAuthorized && !cloudSaveInFlight) setSyncStatus("У вас есть доступ к общей карте");
+}
+
+async function refreshCurrentUser(user, enterEditor = false) {
+  currentUser = user || null;
+  currentRole = null;
+  editorAuthorized = false;
+  if (currentUser && supabaseClient) {
+    const { data, error } = await supabaseClient.from("map_editors").select("role").eq("user_id", currentUser.id).maybeSingle();
+    if (error) {
+      supabaseSetupError = true;
+      console.warn("Не удалось проверить роль редактора:", error.message);
+    } else {
+      supabaseSetupError = false;
+      currentRole = data?.role || null;
+      editorAuthorized = currentRole === "owner" || currentRole === "editor";
+    }
+  }
+  if (cloudReady) setAdmin(!!(enterEditor && editorAuthorized));
+  updateAccountUI();
+}
+
+async function initializeAuth() {
+  if (!supabaseClient) {
+    setSyncStatus("Не удалось подключиться к Supabase", true);
+    return;
+  }
+  const { data, error } = await supabaseClient.auth.getSession();
+  if (error) console.warn("Не удалось прочитать сессию Supabase:", error.message);
+  await refreshCurrentUser(data?.session?.user || null, false);
+  supabaseClient.auth.onAuthStateChange((_event, session) => {
+    setTimeout(() => { void refreshCurrentUser(session?.user || null, !!session?.user); }, 0);
+  });
+}
+
+function authRedirectUrl() {
+  if (location.protocol === "file:") return "http://localhost:8000/docs/";
+  return `${location.origin}${location.pathname}`;
+}
+
+function openAuthModal(mode = "login") {
+  if (!supabaseClient) {
+    alert("Настройки подключения к Supabase не найдены.");
+    return;
+  }
+  const signup = mode === "signup";
+  openModal(signup ? "Создать аккаунт" : "Войти в Путевой Атлас", `
+    <div class="helpText">Карта доступна для просмотра без входа. Новый аккаунт получит право редактирования только после того, как владелец выдаст доступ.</div>
+    <div class="formRow"><label for="authEmail">Электронная почта</label><input class="field" id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com" /></div>
+    <div class="formRow"><label for="authPassword">Пароль</label><input class="field" id="authPassword" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required placeholder="Не менее 8 символов" /></div>
+    <div id="authNotice" class="helpText" role="status"></div>
+    <div class="formActions">
+      <button class="btn" type="button" id="authSubmit">${signup ? "Зарегистрироваться" : "Войти"}</button>
+      <button class="btn btn--ghost" type="button" id="authModeToggle">${signup ? "У меня уже есть аккаунт" : "Создать аккаунт"}</button>
+      ${!signup ? `<button class="btn btn--ghost" type="button" id="authReset">Сбросить пароль</button>` : ""}
+    </div>
+  `);
+  const notice = document.getElementById("authNotice");
+  document.getElementById("authModeToggle")?.addEventListener("click", () => openAuthModal(signup ? "login" : "signup"));
+  document.getElementById("authSubmit")?.addEventListener("click", async () => {
+    const email = String(document.getElementById("authEmail")?.value || "").trim();
+    const password = String(document.getElementById("authPassword")?.value || "");
+    if (!email || password.length < 8) {
+      if (notice) notice.textContent = "Укажите почту и пароль длиной не менее 8 символов.";
+      return;
+    }
+    const submit = document.getElementById("authSubmit");
+    if (submit) submit.disabled = true;
+    if (notice) notice.textContent = signup ? "Создаю аккаунт…" : "Выполняю вход…";
+    const result = signup
+      ? await supabaseClient.auth.signUp({ email, password, options: { emailRedirectTo: authRedirectUrl() } })
+      : await supabaseClient.auth.signInWithPassword({ email, password });
+    if (submit) submit.disabled = false;
+    if (result.error) {
+      if (notice) notice.textContent = result.error.message;
+      return;
+    }
+    if (signup && !result.data?.session) {
+      if (notice) notice.textContent = "Аккаунт создан. Проверьте почту и подтвердите адрес, затем войдите.";
+      return;
+    }
+    closeModal();
+    await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, true);
+  });
+  document.getElementById("authReset")?.addEventListener("click", async () => {
+    const email = String(document.getElementById("authEmail")?.value || "").trim();
+    if (!email) {
+      if (notice) notice.textContent = "Сначала укажите адрес электронной почты.";
+      return;
+    }
+    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl() });
+    if (notice) notice.textContent = error ? error.message : "Ссылка для сброса пароля отправлена на почту.";
+  });
+}
+
+function openAccountModal() {
+  if (!currentUser) return openAuthModal("login");
+  const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Просмотр карты";
+  openModal("Аккаунт", `
+    <div class="accountSummary"><strong>${esc(currentUser.email || "Аккаунт")}</strong><span>${esc(roleText)}</span></div>
+    ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">Для изменений попросите владельца добавить эту почту в список редакторов.</div>` : ""}
+    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="manageEditorsBtn">Управление доступом</button></div>` : ""}
+    <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
+  `);
+  document.getElementById("manageEditorsBtn")?.addEventListener("click", () => { void openEditorAccessModal(); });
+  document.getElementById("authRefreshRole")?.addEventListener("click", async () => {
+    await refreshCurrentUser(currentUser, false);
+    openAccountModal();
+  });
+  document.getElementById("authSignOut")?.addEventListener("click", async () => {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) alert(`Не удалось выйти: ${error.message}`);
+    else closeModal();
+  });
+}
+
+async function openEditorAccessModal() {
+  if (currentRole !== "owner") return;
+  const { data, error } = await supabaseClient.rpc("list_map_editors");
+  const entries = Array.isArray(data) ? data : [];
+  openModal("Доступ к редактированию", `
+    <div class="helpText">Создайте до двух аккаунтов с правом изменений: вы и один редактор. Сначала человек должен зарегистрироваться на сайте, затем добавьте его почту здесь.</div>
+    ${error ? `<div class="helpText hint--error">Не удалось загрузить список: ${esc(error.message)}</div>` : ""}
+    <div class="accessList">${entries.map(entry => `<div class="accessRow"><div><strong>${esc(entry.email || "")}</strong><span>${entry.role === "owner" ? "Владелец" : "Редактор"}</span></div>${entry.role === "editor" ? `<button class="btn danger" type="button" data-revoke-email="${esc(entry.email || "")}">Отозвать</button>` : ""}</div>`).join("") || `<div class="helpText">Пока нет аккаунтов с правом изменений.</div>`}</div>
+    <div class="formRow"><label for="editorEmail">Почта зарегистрированного пользователя</label><input class="field" id="editorEmail" type="email" placeholder="editor@example.com" /></div>
+    <div id="editorAccessNotice" class="helpText" role="status"></div>
+    <div class="formActions"><button class="btn" type="button" id="grantEditorBtn">Выдать доступ редактора</button><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
+  `);
+  document.getElementById("grantEditorBtn")?.addEventListener("click", async () => {
+    const email = String(document.getElementById("editorEmail")?.value || "").trim();
+    const notice = document.getElementById("editorAccessNotice");
+    if (!email) {
+      if (notice) notice.textContent = "Введите почту зарегистрированного пользователя.";
+      return;
+    }
+    const { error: grantError } = await supabaseClient.rpc("grant_map_editor", { p_email: email });
+    if (notice) notice.textContent = grantError ? grantError.message : "Право редактора выдано.";
+    if (!grantError) setTimeout(() => { void openEditorAccessModal(); }, 500);
+  });
+  $modalBody?.querySelectorAll("button[data-revoke-email]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const email = button.getAttribute("data-revoke-email") || "";
+      if (!confirm(`Отозвать право редактора у ${email}?`)) return;
+      const { error: revokeError } = await supabaseClient.rpc("revoke_map_editor", { p_email: email });
+      if (revokeError) alert(`Не удалось отозвать доступ: ${revokeError.message}`);
+      else void openEditorAccessModal();
+    });
+  });
+}
+
+$modal?.addEventListener("click", (e) => {
+  const t = e.target;
+  if (!(t instanceof HTMLElement)) return;
+  if (t.hasAttribute("data-close")) closeModal();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeModal();
+    closeMarkerMenu();
+  }
+});
+
+$markerMenuClose?.addEventListener("click", closeMarkerMenu);
+$markerMenuSearch?.addEventListener("input", event => {
+  markerMenuQuery = norm(event.target.value);
+  renderMarkerMenuCategories();
+});
+$markerMenuCategories?.addEventListener("click", event => {
+  const button = event.target.closest("button[data-place-category]");
+  if (!button || !pendingPoint) return;
+  const point = pendingPoint;
+  const category = button.getAttribute("data-place-category") || "building";
+  closeMarkerMenu();
+  createPointAt(point.x, point.y, category);
+});
+$pointMenuEdit?.addEventListener("click", () => {
+  const pointId = pendingMarkerId;
+  closeMarkerMenu();
+  if (pointId) openPointEditor(pointId);
+});
+$pointMenuDelete?.addEventListener("click", () => {
+  const pointId = pendingMarkerId;
+  const point = rawPoints.find(item => item.id === pointId);
+  if (!point) return closeMarkerMenu();
+  if (!confirm(`Удалить метку «${point.name || getCategoryTitle(point.category)}»?`)) return;
+  rawPoints = rawPoints.filter(item => item.id !== pointId);
+  saveLocalState();
+  closeMarkerMenu();
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+});
+document.addEventListener("click", event => {
+  if ($markerMenu?.classList.contains("markerMenu--open") && !$markerMenu.contains(event.target)) closeMarkerMenu();
+});
+map.on("contextmenu", openMarkerMenu);
+
+function openCategoryEditor(cat) {
+  const currentTitle = getCategoryTitle(cat);
+  const currentIcon = categoryMeta?.[cat]?.icon || "";
+  const currentFolder = categoryFolderId(cat);
+  openModal("Метка / Категория", `
+    <div class="helpText">Категория (техническое имя): <span class="kbd">${esc(cat)}</span></div>
+    <div class="formRow">
+      <label>Папка категории</label>
+      <select class="field" id="catFolder"><option value="__unfiled__">Разное</option>${categoryFolders.map(folder => `<option value="${esc(folder.id)}" ${folder.id === currentFolder ? "selected" : ""}>${esc(folder.name)}</option>`).join("")}</select>
+    </div>
+    <div class="formRow">
+      <label>Отображаемое имя</label>
+      <input class="field" id="catTitle" value="${esc(currentTitle)}" />
+    </div>
+    <div class="formRow">
+      <label>Картинка для меток этой категории</label>
+      <input class="field" id="catIconFile" type="file" accept="image/*" />
+      <div class="fileHelp" id="catIconStatus">${currentIcon ? "Картинка уже выбрана. Можно загрузить другую или убрать её." : "Загрузите PNG, JPG, WEBP или другую картинку."}</div>
+      ${currentIcon ? `<img class="imagePreview" src="${esc(assetCache.get(currentIcon) || currentIcon)}" alt="Текущая картинка" />` : ""}
+      <button class="btn btn--ghost" type="button" id="catIconClearBtn">Убрать картинку категории</button>
+    </div>
+    <div class="formActions">
+      <button class="btn" type="button" id="catSaveBtn">Сохранить</button>
+      <button class="btn btn--ghost" type="button" data-close>Отмена</button>
+    </div>
+  `);
+
+  let selectedIcon = currentIcon;
+  document.getElementById("catIconFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const key = `custom-icon:${crypto.randomUUID()}`;
+      await saveAsset(key, await readImageFile(file));
+      selectedIcon = key;
+      document.getElementById("catIconStatus").textContent = `Выбрано: ${file.name}`;
+    } catch (error) {
+      alert(`Не удалось сохранить картинку: ${error.message}`);
+    }
+  });
+  document.getElementById("catIconClearBtn")?.addEventListener("click", () => {
+    selectedIcon = "";
+    document.getElementById("catIconStatus").textContent = "Для категории будет использоваться цветная точка.";
+  });
+
+  const $save = document.getElementById("catSaveBtn");
+  $save?.addEventListener("click", () => {
+    const title = String(document.getElementById("catTitle")?.value || "").trim();
+    const folderId = String(document.getElementById("catFolder")?.value || "__unfiled__");
+    if (folderId === "__unfiled__") delete categoryFolderAssignments[cat];
+    else categoryFolderAssignments[cat] = folderId;
+    categoryMeta[cat] = { ...(categoryMeta[cat] || {}), title: title || cat };
+    if (selectedIcon) categoryMeta[cat].icon = selectedIcon;
+    else delete categoryMeta[cat].icon;
+    iconCache.clear();
+    saveLocalState();
+    buildCategories(rawPoints);
+    applyFiltersAndRender();
+    closeModal();
+  });
+}
+
+function deleteCategory(cat) {
+  const ok = confirm(`Удалить категорию '${cat}'? Её точки будут перенесены в «Руины».`);
+  if (!ok) return;
+
+  for (const p of rawPoints) {
+    if (p.category === cat) p.category = "building";
+  }
+  delete categoryMeta[cat];
+  delete categoryFolderAssignments[cat];
+  categoryOrder = categoryOrder.filter(c => c !== cat);
+  enabledCategories.add("building");
+  saveLocalState();
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+}
+
+function createCategoryFlow() {
+  openModal("Создать метку", `
+    <div class="helpText">Категория — это строка, которая используется в поле <span class="kbd">category</span> у точек.</div>
+    <div class="formRow">
+      <label>Техническое имя (латиница/цифры/_) *</label>
+      <input class="field" id="newCatId" placeholder="например: bunker" />
+    </div>
+    <div class="formRow">
+      <label>Отображаемое имя</label>
+      <input class="field" id="newCatTitle" placeholder="например: Бункер" />
+    </div>
+    <div class="formActions">
+      <button class="btn" type="button" id="newCatCreateBtn">Создать</button>
+      <button class="btn btn--ghost" type="button" data-close>Отмена</button>
+    </div>
+  `);
+
+  const $btn = document.getElementById("newCatCreateBtn");
+  $btn?.addEventListener("click", () => {
+    const id = String(document.getElementById("newCatId")?.value || "").trim();
+    const title = String(document.getElementById("newCatTitle")?.value || "").trim();
+    if (!id) {
+      alert("Укажи техническое имя категории.");
+      return;
+    }
+    if (!/^[a-z0-9_\-]+$/i.test(id)) {
+      alert("Техническое имя: только латиница/цифры/_/-");
+      return;
+    }
+    if (!categoryOrder.includes(id)) categoryOrder.push(id);
+    categoryMeta[id] = { ...(categoryMeta[id] || {}), title: title || id };
+    enabledCategories.add(id);
+    saveLocalState();
+    buildCategories(rawPoints);
+    applyFiltersAndRender();
+    closeModal();
+  });
+}
+
+function openPointEditor(pointId) {
+  const p = rawPoints.find(x => x.id === pointId);
+  if (!p) return;
+
+  const cats = [...new Set([
+    ...rawPoints.map(x => x.category),
+    ...(Array.isArray(categoryOrder) ? categoryOrder : []),
+    ...Object.keys(categoryMeta || {})
+  ])].filter(Boolean).sort();
+  const catOptions = cats.map(c => `<option value="${esc(c)}" ${c === p.category ? "selected" : ""}>${esc(getCategoryTitle(c))}</option>`).join("");
+  const currentDescriptionImage = p.descriptionImage || "";
+
+  openModal("Точка", `
+    <div class="formRow">
+      <label>Название</label>
+      <input class="field" id="pName" value="${esc(p.name)}" placeholder="например: Улей" />
+    </div>
+    <div class="formRow">
+      <label>Описание</label>
+      <textarea class="field" id="pDesc" placeholder="...">${esc(p.desc)}</textarea>
+    </div>
+    <div class="formRow">
+      <label>Картинка в карточке точки</label>
+      <input class="field" id="pDescriptionImageFile" type="file" accept="image/*" />
+      <div class="fileHelp" id="pDescriptionImageStatus">${currentDescriptionImage ? "Картинка описания уже выбрана. Можно заменить или убрать её." : "Выберите изображение: оно появится в карточке при нажатии на метку."}</div>
+      ${currentDescriptionImage ? `<img class="imagePreview" src="${esc(assetCache.get(currentDescriptionImage) || currentDescriptionImage)}" alt="Текущая картинка описания" />` : ""}
+      <button class="btn btn--ghost" type="button" id="pDescriptionImageClearBtn">Убрать картинку описания</button>
+    </div>
+    <div class="formRow">
+      <label>Категория</label>
+      <select class="field" id="pCategory">${catOptions}</select>
+      <div class="helpText">Нужна новая метка? Нажми <b>+ Метка</b> сверху или просто введи новый id в JSON после экспорта.</div>
+    </div>
+    <div class="formActions">
+      <button class="btn" type="button" id="pSaveBtn">Сохранить</button>
+      <button class="btn btn--ghost" type="button" data-close>Отмена</button>
+      <button class="btn danger" type="button" id="pDeleteBtn">Удалить</button>
+    </div>
+  `);
+
+  let selectedDescriptionImage = currentDescriptionImage;
+  document.getElementById("pDescriptionImageFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const key = `custom-description:${crypto.randomUUID()}`;
+      await saveAsset(key, await readImageFile(file));
+      selectedDescriptionImage = key;
+      document.getElementById("pDescriptionImageStatus").textContent = `Выбрано: ${file.name}`;
+    } catch (error) {
+      alert(`Не удалось сохранить картинку описания: ${error.message}`);
+    }
+  });
+  document.getElementById("pDescriptionImageClearBtn")?.addEventListener("click", () => {
+    selectedDescriptionImage = "";
+    document.getElementById("pDescriptionImageStatus").textContent = "У этой точки не будет картинки описания.";
+  });
+
+  document.getElementById("pSaveBtn")?.addEventListener("click", () => {
+    p.name = String(document.getElementById("pName")?.value || "").trim();
+    p.desc = String(document.getElementById("pDesc")?.value || "").trim();
+    p.category = String(document.getElementById("pCategory")?.value || "building").trim() || "building";
+    p.descriptionImage = selectedDescriptionImage || null;
+    enabledCategories.add(p.category);
+    saveLocalState();
+    buildCategories(rawPoints);
+    applyFiltersAndRender();
+    closeModal();
+  });
+
+  document.getElementById("pDeleteBtn")?.addEventListener("click", () => {
+    if (!confirm("Удалить точку?")) return;
+    rawPoints = rawPoints.filter(x => x.id !== p.id);
+    saveLocalState();
+    buildCategories(rawPoints);
+    applyFiltersAndRender();
+    closeModal();
+  });
+}
+
+function createPointAt(x, y, category = "building") {
+  const p = {
+    id: crypto.randomUUID(),
+    name: getCategoryTitle(category),
+    desc: "",
+    category,
+    descriptionImage: null,
+    x: Number(x.toFixed(2)),
+    y: Number(y.toFixed(2))
+  };
+  rawPoints.push(p);
+  enabledCategories.add(p.category);
+  saveLocalState();
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+  openPointEditor(p.id);
+}
+
+function setAdmin(on) {
+  if (on && !editorAuthorized) return;
+  isAdmin = !!on;
+  updateAccountUI();
+  saveLocalState();
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+}
+
+
+$adminToggle?.addEventListener("click", () => {
+  if (!currentUser) openAuthModal("login");
+  else if (!editorAuthorized) openAccountModal();
+  else setAdmin(!isAdmin);
+});
+$authButton?.addEventListener("click", openAccountModal);
+
+$uploadMapBtn?.addEventListener("click", () => {
+  if (isAdmin) $mapImageInput?.click();
+});
+
+$mapImageInput?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const dataUrl = await readImageFile(file);
+    const { width, height } = await getImageSize(dataUrl);
+    if (!width || !height) throw new Error("У изображения не удалось определить размер");
+    await saveAsset("mapBackground", dataUrl);
+    setMapImage(dataUrl, width, height, true);
+    saveLocalState();
+    applyFiltersAndRender();
+    alert(`Фон карты изменён. Размер: ${width} × ${height}.`);
+  } catch (error) {
+    alert(`Не удалось установить изображение карты: ${error.message}`);
+  } finally {
+    event.target.value = "";
+  }
+});
+
+$backupExportBtn?.addEventListener("click", () => {
+  if (!isAdmin) return;
+  const backup = {
+    format: "ad-map-backup-v1",
+    createdAt: new Date().toISOString(),
+    points: rawPoints,
+    categoryOrder,
+    categoryMeta,
+    categoryFolders,
+    categoryFolderAssignments,
+    assets: Object.fromEntries(assetCache.entries())
+  };
+  downloadJson("map-data.json", backup);
+});
+
+$backupImportBtn?.addEventListener("click", () => {
+  if (isAdmin) $backupImportInput?.click();
+});
+
+$backupImportInput?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const backup = JSON.parse(await file.text());
+    if (backup.format !== "ad-map-backup-v1" || !Array.isArray(backup.points)) {
+      throw new Error("Это не файл копии AD Map.");
+    }
+    await clearSavedAssets();
+    for (const [key, value] of Object.entries(backup.assets || {})) {
+      if (typeof value === "string" && (key === "mapBackground" || key.startsWith("custom-icon:") || key.startsWith("custom-description:"))) {
+        await saveAsset(key, value);
+      }
+    }
+    rawPoints = preparePoints(backup.points);
+    categoryOrder = Array.isArray(backup.categoryOrder) ? backup.categoryOrder : [];
+    categoryMeta = backup.categoryMeta && typeof backup.categoryMeta === "object" ? backup.categoryMeta : {};
+    categoryFolders = Array.isArray(backup.categoryFolders) ? backup.categoryFolders : [];
+    categoryFolderAssignments = backup.categoryFolderAssignments && typeof backup.categoryFolderAssignments === "object" ? backup.categoryFolderAssignments : {};
+    enabledCategories.clear();
+    userForcedNone = false;
+    saveLocalState();
+    location.reload();
+  } catch (error) {
+    alert(`Не удалось загрузить копию: ${error.message}`);
+  } finally {
+    event.target.value = "";
+  }
+});
+
+$addCategoryBtn?.addEventListener("click", () => {
+  if (!isAdmin) return;
+  createCategoryFlow();
+});
+
+function downloadJson(filename, obj) {
+  const payload = JSON.stringify(obj, null, 2);
+  const blob = new Blob([payload], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$exportBtn?.addEventListener("click", () => {
+  if (!isAdmin) return;
+  downloadJson("points.json", rawPoints);
+  setTimeout(() => downloadJson("categoryMeta.json", categoryMeta), 150);
+  setTimeout(() => downloadJson("categoryOrder.json", categoryOrder), 300);
+  setTimeout(() => downloadJson("categoryFolders.json", categoryFolders), 450);
+  setTimeout(() => downloadJson("categoryAssignments.json", categoryFolderAssignments), 600);
+});
+$resetLocalBtn?.addEventListener("click", async () => {
+  if (!isAdmin || !initialMapState) return;
+  if (!confirm("Вернуть базовые точки, категории и фон карты для всех пользователей? Общие изменения меток будут сброшены.")) return;
+  rawPoints = preparePoints(initialMapState.points || []);
+  categoryOrder = [...(initialMapState.categoryOrder || [])];
+  categoryMeta = { ...(initialMapState.categoryMeta || {}) };
+  categoryFolders = [...(initialMapState.categoryFolders || [])];
+  categoryFolderAssignments = { ...(initialMapState.categoryFolderAssignments || {}) };
+  assetCache.delete("mapBackground");
+  dirtyAssetKeys.delete("mapBackground");
+  await removeSavedAsset("mapBackground");
+  setMapImage("map.webp", 3734, 5600);
+  enabledCategories.clear();
+  userForcedNone = false;
+  clearLocalState();
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+  cloudReady = true;
+  await saveCloudState();
+});
+
+// старт
+init();
+

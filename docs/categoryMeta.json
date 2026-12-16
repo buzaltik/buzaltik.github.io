@@ -1,0 +1,146 @@
+{
+  "airdrop": {
+    "title": "Аирдроп",
+    "icon": "icons/airdrop_2070233.png"
+  },
+  "beehive": {
+    "title": "Мёдик",
+    "icon": "icons/beehive.png"
+  },
+  "boar": {
+    "title": "Кабаны",
+    "icon": "icons/boar_9098892.png"
+  },
+  "building": {
+    "title": "Руины",
+    "icon": "icons/building.png"
+  },
+  "caterpillar": {
+    "title": "Червячки",
+    "icon": "icons/caterpillar_2470081.png"
+  },
+  "coal": {
+    "title": "Уголь",
+    "icon": "icons/coal.png"
+  },
+  "corkboard": {
+    "title": "Доска объявлений",
+    "icon": "icons/corkboard.png"
+  },
+  "cranberry": {
+    "title": "Ягодки",
+    "icon": "icons/cranberry_13460939.png"
+  },
+  "criminal": {
+    "title": "Рейдеры",
+    "icon": "icons/criminal.png"
+  },
+  "deer": {
+    "title": "Олени",
+    "icon": "icons/deer_9099080.png"
+  },
+  "fire": {
+    "title": "Огненная аномалия",
+    "icon": "icons/fire.png"
+  },
+  "free-icon-ammo": {
+    "title": "Патроны",
+    "icon": "icons/free-icon-ammo-3836821.png"
+  },
+  "free-icon-bear": {
+    "title": "Пещера Исмира",
+    "icon": "icons/free-icon-bear-7506864.png"
+  },
+  "free-icon-bio-weapon": {
+    "title": "Аномалия",
+    "icon": "icons/free-icon-bio-weapon-12517479.png"
+  },
+  "free-icon-bunker": {
+    "title": "Бункер",
+    "icon": "icons/free-icon-bunker-2737698.png"
+  },
+  "free-icon-capitol": {
+    "title": "Капитолий",
+    "icon": "icons/free-icon-capitol-1201843.png"
+  },
+  "free-icon-green-tea": {
+    "title": "Травы",
+    "icon": "icons/free-icon-green-tea-4264512.png"
+  },
+  "free-icon-lotus-flower": {
+    "title": "Вербена",
+    "icon": "icons/free-icon-lotus-flower-7091498.png"
+  },
+  "free-icon-puppy": {
+    "title": "Статуя собачки",
+    "icon": "icons/free-icon-puppy-1959967.png"
+  },
+  "free-icon-stump": {
+    "title": "Кора",
+    "icon": "icons/free-icon-stump-928799.png"
+  },
+  "free-icon-totem": {
+    "title": "Тотемы",
+    "icon": "icons/totem.png"
+  },
+  "free-icon-tower": {
+    "title": "Башни",
+    "icon": "icons/free-icon-tower-1840696.png"
+  },
+  "free-icon-water": {
+    "title": "Вода",
+    "icon": "icons/free-icon-water-7126715.png"
+  },
+  "free-icon-wooden": {
+    "title": "Дерево",
+    "icon": "icons/free-icon-wooden-8555095.png"
+  },
+  "ginseng": {
+    "title": "Гемохист",
+    "icon": "icons/ginseng.png"
+  },
+  "gold-ingots": {
+    "title": "Литейка",
+    "icon": "icons/gold-ingots.png"
+  },
+  "gold-mine": {
+    "title": "Шахта",
+    "icon": "icons/gold-mine(1).png"
+  },
+  "halloween": {
+    "title": "Монстры",
+    "icon": "icons/halloween.png"
+  },
+  "medicine": {
+    "title": "Медицина",
+    "icon": "icons/medicine.png"
+  },
+  "mushroom": {
+    "title": "Грибочки",
+    "icon": "icons/mushroom_9288694.png"
+  },
+  "ore": {
+    "title": "Руда",
+    "icon": "icons/ore.png"
+  },
+  "petroleum": {
+    "title": "Нефть",
+    "icon": "icons/petroleum.png"
+  },
+  "rabbit": {
+    "title": "Кролики",
+    "icon": "icons/rabbit_523493.png"
+  },
+  "sewing-machine": {
+    "title": "Швейка",
+    "icon": "icons/sewing-machine.png"
+  },
+  "teleport": {
+    "title": "Аномалия телепорт",
+    "icon": "icons/teleport.png"
+  },
+  "hubs": {
+    "title": "Хабы",
+    "icon": "icons/hub_animal.png"
+  }
+}
