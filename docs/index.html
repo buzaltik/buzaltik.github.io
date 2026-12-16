@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-17-2" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-17-3" />
 </head>
 <body>
   <div class="layout">
@@ -91,11 +91,13 @@
     <div class="authGate__card">
       <div class="authGate__mark" aria-hidden="true">П</div>
       <div class="authGate__eyebrow">ПУТЕВОЙ АТЛАС · ДОСТУП ПО АККАУНТУ</div>
-      <h1>Карта для участников</h1>
-      <p>Создайте аккаунт или войдите, чтобы открыть карту и метки.</p>
+      <h1>Карта для игроков AfterDark</h1>
+      <p>Путевой Атлас создан Buzalt для игроков сервера AfterDark. На карте отмечены ресурсы, рейдеры и другие точки, полезные для игры на сервере.</p>
       <div class="authGate__actions">
         <button id="authGateSignup" class="btn" type="button">Создать аккаунт</button>
         <button id="authGateLogin" class="btn btn--ghost" type="button">У меня уже есть аккаунт</button>
+        <button id="authGateLogout" class="btn btn--ghost" type="button" hidden>Выйти</button>
+        <a id="authGateDiscord" class="btn btn--ghost authGate__discord" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer" hidden>Написать Buzalt в Discord</a>
       </div>
       <div id="authGateStatus" class="authGate__status">После регистрации подтвердите почту по ссылке из письма.</div>
       <div class="authGate__credit">powered by Buzalt</div>
@@ -146,6 +148,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-17-2"></script>
+  <script src="./app.js?v=2026-12-17-3"></script>
 </body>
 </html>

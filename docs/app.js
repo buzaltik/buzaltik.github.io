@@ -77,6 +77,9 @@ const $layout = document.querySelector(".layout");
 const $authGate = document.getElementById("authGate");
 const $authGateSignup = document.getElementById("authGateSignup");
 const $authGateLogin = document.getElementById("authGateLogin");
+const $authGateLogout = document.getElementById("authGateLogout");
+const $authGateDiscord = document.getElementById("authGateDiscord");
+const $authGateStatus = document.getElementById("authGateStatus");
 const $undoMoveBtn = document.getElementById("undoMoveBtn");
 const $imageViewer = document.getElementById("imageViewer");
 const $imageViewerImage = document.getElementById("imageViewerImage");
@@ -110,11 +113,15 @@ const ASSET_BUCKET = "map-assets";
 let currentUser = null;
 let currentRole = null;
 let editorAuthorized = false;
+let mapApproved = false;
+let mapAccessStatus = "pending";
 let isAdmin = false;
 let cloudReady = false;
 let cloudSaveTimer = null;
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
+let realtimeChannel = null;
+let realtimeUserId = null;
 let initialMapState = null;
 const dirtyAssetKeys = new Set();
 let supabaseSetupError = false;
@@ -633,7 +640,10 @@ function recordPointChanges() {
   for (const [id, afterEntry] of current) {
     if (!pointJournalSnapshot.has(id)) changes.push(createPointChange(null, afterEntry));
   }
-  if (changes.length) changeLog = [...changes.reverse(), ...changeLog].slice(0, 100);
+  if (changes.length) {
+    changeLog = [...changes.reverse(), ...changeLog].slice(0, 100);
+    if ($changeJournalPanel?.classList.contains("journalDrawer--open")) renderChangeJournalPanel();
+  }
   pointJournalSnapshot = current;
 }
 
@@ -721,7 +731,10 @@ function scheduleCloudSave() {
   if (!supabaseClient || !cloudReady || !currentUser || !editorAuthorized) return;
   setSyncStatus("Есть несохранённые изменения…");
   clearTimeout(cloudSaveTimer);
-  cloudSaveTimer = setTimeout(() => { void saveCloudState(); }, 650);
+  cloudSaveTimer = setTimeout(() => {
+    cloudSaveTimer = null;
+    void saveCloudState();
+  }, 650);
 }
 
 async function saveCloudState() {
@@ -755,7 +768,7 @@ async function saveCloudState() {
 }
 
 async function fetchCloudMapState() {
-  if (!supabaseClient) return null;
+  if (!supabaseClient || !mapApproved) return null;
   const { data, error } = await supabaseClient.from("map_state").select("payload").eq("id", "main").maybeSingle();
   if (error) {
     supabaseSetupError = true;
@@ -764,6 +777,80 @@ async function fetchCloudMapState() {
   }
   supabaseSetupError = false;
   return data?.payload && typeof data.payload === "object" ? data.payload : null;
+}
+
+function receiveRealtimeChangeLog(payload) {
+  if (!Array.isArray(payload?.changeLog)) return;
+  const incoming = payload.changeLog.filter(entry => entry && typeof entry.id === "string" && typeof entry.label === "string");
+  const pendingLocalSave = !!cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain;
+  if (!pendingLocalSave) {
+    changeLog = incoming.slice(0, 100);
+  } else {
+    const merged = new Map(incoming.map(entry => [entry.id, entry]));
+    for (const entry of changeLog) if (!merged.has(entry.id)) merged.set(entry.id, entry);
+    changeLog = [...merged.values()]
+      .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")))
+      .slice(0, 100);
+  }
+  localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
+  if ($changeJournalPanel?.classList.contains("journalDrawer--open")) renderChangeJournalPanel();
+}
+
+function syncRealtimeSubscriptions() {
+  if (!supabaseClient || !currentUser || realtimeUserId === currentUser.id && realtimeChannel) return;
+  if (realtimeChannel) void supabaseClient.removeChannel(realtimeChannel);
+  realtimeChannel = null;
+  realtimeUserId = currentUser.id;
+
+  realtimeChannel = supabaseClient.channel(`map-live-${currentUser.id}`)
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "map_state",
+      filter: "id=eq.main"
+    }, event => {
+      if (!mapApproved) return;
+      receiveRealtimeChangeLog(event.new?.payload);
+    })
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "map_access_requests",
+      filter: `user_id=eq.${currentUser.id}`
+    }, () => {
+      if (currentUser) void refreshCurrentUser(currentUser, false);
+    })
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "map_editors",
+      filter: `user_id=eq.${currentUser.id}`
+    }, () => {
+      if (currentUser) void refreshCurrentUser(currentUser, false);
+    })
+    .subscribe(status => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        console.warn("Realtime для журнала и доступа временно недоступен:", status);
+      }
+    });
+}
+
+async function loadApprovedMapState() {
+  if (!mapApproved || !cloudReady) return;
+  try {
+    const payload = await fetchCloudMapState();
+    if (payload) {
+      applyCloudMapPayload(payload);
+      await hydrateCloudAssets(payload);
+      localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
+      buildCategories(rawPoints);
+      applyFiltersAndRender();
+      setSyncStatus("Общая карта загружена");
+    }
+  } catch (error) {
+    console.warn("Не удалось загрузить общую карту:", error);
+    setSyncStatus(`Не удалось загрузить общую карту: ${error.message}`, true);
+  }
 }
 
 function applyCloudMapPayload(payload) {
@@ -1443,32 +1530,70 @@ function updateAccountUI() {
 }
 
 function updateAuthGate() {
-  const locked = !currentUser;
+  const locked = !currentUser || !mapApproved;
   if ($authGate) {
     $authGate.hidden = !locked;
     $authGate.setAttribute("aria-hidden", String(!locked));
   }
   if ($layout) $layout.inert = locked;
+  if ($authGateSignup) $authGateSignup.hidden = !!currentUser;
+  if ($authGateLogin) {
+    $authGateLogin.hidden = !!currentUser;
+    $authGateLogin.textContent = currentUser ? "Проверить статус" : "У меня уже есть аккаунт";
+  }
+  if ($authGateLogout) $authGateLogout.hidden = !currentUser;
+  if ($authGateDiscord) $authGateDiscord.hidden = !locked;
+  if ($authGateStatus) {
+    if (!currentUser) {
+      $authGateStatus.textContent = "Создайте аккаунт, подтвердите почту и напишите Buzalt в Discord. Доступ к карте откроется после ручного одобрения.";
+    } else if (mapAccessStatus === "denied") {
+      $authGateStatus.textContent = "Доступ к карте пока не одобрен. Если это ошибка, напишите Buzalt в Discord.";
+    } else if (!currentUser.email_confirmed_at) {
+      $authGateStatus.textContent = "Подтвердите адрес почты по ссылке из письма, затем напишите Buzalt в Discord. После этого владелец сможет одобрить доступ к карте.";
+    } else {
+      $authGateStatus.textContent = "Заявка ожидает ручного подтверждения владельцем. Напишите Buzalt в Discord; после одобрения карта откроется автоматически.";
+    }
+  }
 }
 
 async function refreshCurrentUser(user, enterEditor = false) {
+  const wasApproved = mapApproved;
   currentUser = user || null;
   currentRole = null;
   editorAuthorized = false;
+  mapApproved = false;
+  mapAccessStatus = "pending";
+  if (!currentUser) {
+    if (realtimeChannel) void supabaseClient?.removeChannel(realtimeChannel);
+    realtimeChannel = null;
+    realtimeUserId = null;
+  }
   if (currentUser && supabaseClient) {
-    const { data, error } = await supabaseClient.from("map_editors").select("role").eq("user_id", currentUser.id).maybeSingle();
-    if (error) {
+    const [roleResult, accessResult] = await Promise.all([
+      supabaseClient.from("map_editors").select("role").eq("user_id", currentUser.id).maybeSingle(),
+      supabaseClient.rpc("get_map_access_status")
+    ]);
+    if (roleResult.error) {
       supabaseSetupError = true;
-      console.warn("Не удалось проверить роль редактора:", error.message);
+      console.warn("Не удалось проверить роль редактора:", roleResult.error.message);
     } else {
       supabaseSetupError = false;
-      currentRole = data?.role || null;
-      editorAuthorized = currentRole === "owner" || currentRole === "editor";
+      currentRole = roleResult.data?.role || null;
     }
+    if (accessResult.error) {
+      console.warn("Не удалось проверить подтверждение доступа:", accessResult.error.message);
+      mapAccessStatus = currentRole === "owner" ? "approved" : "pending";
+    } else {
+      mapAccessStatus = accessResult.data || "pending";
+    }
+    mapApproved = currentRole === "owner" || mapAccessStatus === "approved";
+    editorAuthorized = mapApproved && (currentRole === "owner" || currentRole === "editor");
+    syncRealtimeSubscriptions();
   }
   if (cloudReady) setAdmin(!!(enterEditor && editorAuthorized));
   updateAuthGate();
   updateAccountUI();
+  if (!wasApproved && mapApproved && cloudReady) await loadApprovedMapState();
 }
 
 async function initializeAuth() {
@@ -1499,7 +1624,7 @@ function openAuthModal(mode = "login") {
   }
   const signup = mode === "signup";
   openModal(signup ? "Создать аккаунт" : "Войти в Путевой Атлас", `
-    <div class="helpText">Карта открывается после входа. Новый аккаунт получит право редактирования только после того, как владелец выдаст доступ.</div>
+    <div class="helpText">${signup ? "После подтверждения почты напишите Buzalt в Discord. Владелец вручную одобрит доступ к карте; право редактирования выдается отдельно." : "Карта открывается после подтверждения почты и ручного одобрения владельцем."}</div>
     <div class="formRow"><label for="authEmail">Электронная почта</label><input class="field" id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com" /></div>
     <div class="formRow"><label for="authPassword">Пароль</label><input class="field" id="authPassword" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required placeholder="Не менее 8 символов" /></div>
     <div id="authNotice" class="helpText" role="status"></div>
@@ -1509,6 +1634,7 @@ function openAuthModal(mode = "login") {
       ${signup ? `<button class="btn btn--ghost" type="button" id="authResend">Отправить письмо подтверждения повторно</button>` : ""}
       ${!signup ? `<button class="btn btn--ghost" type="button" id="authReset">Сбросить пароль</button>` : ""}
     </div>
+    ${signup ? `<div class="formActions"><a class="btn btn--ghost" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer">Написать Buzalt в Discord</a></div>` : ""}
   `);
   const notice = document.getElementById("authNotice");
   document.getElementById("authModeToggle")?.addEventListener("click", () => openAuthModal(signup ? "login" : "signup"));
@@ -1544,7 +1670,7 @@ function openAuthModal(mode = "login") {
       return;
     }
     if (signup && !result.data?.session) {
-      if (notice) notice.textContent = "Аккаунт создан. Проверьте почту и подтвердите адрес, затем войдите.";
+      if (notice) notice.textContent = "Аккаунт создан. Подтвердите почту по ссылке из письма, затем войдите. После этого владелец вручную одобрит доступ к карте.";
       return;
     }
     closeModal();
@@ -1784,22 +1910,27 @@ async function openEditorAccessModal() {
   const editorAlreadyAssigned = entries.some(entry => entry.role === "editor");
   const registeredUsers = entries.map(entry => {
     const confirmed = !!entry.email_confirmed_at;
+    const accessStatus = entry.access_status || (entry.role === "owner" ? "approved" : "pending");
     const date = entry.created_at ? new Date(entry.created_at) : null;
     const dateText = date && !Number.isNaN(date.getTime())
       ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(date)
       : "дата неизвестна";
     const roleLabel = entry.role === "owner" ? "Владелец" : entry.role === "editor" ? "Редактор" : "Просмотр";
+    const accessLabel = accessStatus === "approved" ? "Доступ к карте подтверждён"
+      : accessStatus === "denied" ? "Доступ отклонён" : "Ожидает одобрения";
     let action = "";
-    if (entry.role === "editor") {
-      action = `<button class="btn danger" type="button" data-revoke-email="${esc(entry.email || "")}">Отозвать</button>`;
+    if (entry.role !== "owner" && accessStatus !== "approved") {
+      action = `<button class="btn" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="approved" ${!confirmed ? "disabled" : ""}>Одобрить доступ</button>${accessStatus === "pending" ? `<button class="btn btn--ghost" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Отклонить</button>` : ""}`;
+    } else if (entry.role === "editor") {
+      action = `<button class="btn btn--ghost" type="button" data-revoke-email="${esc(entry.email || "")}">Отозвать право редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
     } else if (entry.role !== "owner") {
-      action = `<button class="btn" type="button" data-grant-email="${esc(entry.email || "")}" ${!confirmed || editorAlreadyAssigned ? "disabled" : ""}>Выдать редактора</button>`;
+      action = `<button class="btn" type="button" data-grant-email="${esc(entry.email || "")}" ${editorAlreadyAssigned ? "disabled" : ""}>Выдать редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
     }
-    return `<div class="accessRow"><div><strong>${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
+    return `<div class="accessRow"><div><strong>${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
   }).join("");
   openModal("Доступ к редактированию", `
-    <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : `Зарегистрировано аккаунтов: ${entries.length}. Выдавайте право редактора только после подтверждения почты. Одновременно доступ к изменениям есть у владельца и одного редактора.`}</div>
-    ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261216_registered_users.sql</code>.</div>` : ""}
+    <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : `Зарегистрировано аккаунтов: ${entries.length}. Сначала одобрите доступ к карте после подтверждения почты. Право редактирования выдается отдельно; одновременно оно есть у владельца и одного редактора.`}</div>
+    ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261217_manual_approval_realtime.sql</code>.</div>` : ""}
     <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">Пока никто не зарегистрировался.</div>` : "")}</div>
     <div id="editorAccessNotice" class="helpText" role="status"></div>
     <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
@@ -1812,6 +1943,23 @@ async function openEditorAccessModal() {
       const notice = document.getElementById("editorAccessNotice");
       if (notice) notice.textContent = grantError ? grantError.message : `Право редактора выдано: ${email}`;
       if (!grantError) setTimeout(() => { void openEditorAccessModal(); }, 500);
+    });
+  });
+  $modalBody?.querySelectorAll("button[data-access-email]").forEach(button => {
+    button.addEventListener("click", async () => {
+      const email = button.getAttribute("data-access-email") || "";
+      const status = button.getAttribute("data-access-status") || "";
+      const approving = status === "approved";
+      const prompt = approving
+        ? `Одобрить доступ к карте для ${email}? После этого пользователь сможет видеть карту и метки.`
+        : `Отклонить доступ к карте для ${email}? Пользователь больше не сможет видеть карту и метки.`;
+      if (!confirm(prompt)) return;
+      const { error: accessError } = await supabaseClient.rpc("set_map_user_access_status", {
+        p_email: email,
+        p_status: status
+      });
+      if (accessError) alert(`Не удалось изменить доступ: ${accessError.message}`);
+      else void openEditorAccessModal();
     });
   });
   $modalBody?.querySelectorAll("button[data-revoke-email]").forEach(button => {
@@ -2126,7 +2274,14 @@ $authButton?.addEventListener("click", openAccountModal);
 $changeJournalTopBtn?.addEventListener("click", toggleChangeJournalPanel);
 $changeJournalClose?.addEventListener("click", closeChangeJournalPanel);
 $authGateSignup?.addEventListener("click", () => openAuthModal("signup"));
-$authGateLogin?.addEventListener("click", () => openAuthModal("login"));
+$authGateLogin?.addEventListener("click", () => {
+  if (currentUser) void refreshCurrentUser(currentUser, false);
+  else openAuthModal("login");
+});
+$authGateLogout?.addEventListener("click", async () => {
+  const { error } = await supabaseClient.auth.signOut();
+  if (error) alert(`Не удалось выйти: ${error.message}`);
+});
 $undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
 window.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || event.shiftKey) return;
