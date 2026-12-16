@@ -57,6 +57,7 @@ $sidebarClose?.addEventListener("click", () => setFilterPanelOpen(false));
 
 const $adminToggle = document.getElementById("adminToggle");
 const $authButton = document.getElementById("authButton");
+const $changeJournalTopBtn = document.getElementById("changeJournalTopBtn");
 const $addCategoryBtn = document.getElementById("addCategoryBtn");
 const $exportBtn = document.getElementById("exportBtn");
 const $uploadMapBtn = document.getElementById("uploadMapBtn");
@@ -1414,6 +1415,7 @@ $imageViewer?.addEventListener("click", event => {
 
 function updateAccountUI() {
   if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
+  if ($changeJournalTopBtn) $changeJournalTopBtn.hidden = !editorAuthorized;
   if ($adminToggle) {
     $adminToggle.hidden = false;
     if (!currentUser) $adminToggle.textContent = "Войти для правок";
@@ -2014,6 +2016,7 @@ $adminToggle?.addEventListener("click", () => {
   else setAdmin(!isAdmin);
 });
 $authButton?.addEventListener("click", openAccountModal);
+$changeJournalTopBtn?.addEventListener("click", openChangeJournalModal);
 $authGateSignup?.addEventListener("click", () => openAuthModal("signup"));
 $authGateLogin?.addEventListener("click", () => openAuthModal("login"));
 $undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
