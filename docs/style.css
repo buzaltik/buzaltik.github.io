@@ -27,6 +27,7 @@ button{color:inherit}
 .authGate p{margin:0 auto;color:#b9adc8;font-size:13px;line-height:1.55}
 .authGate__actions{display:grid;gap:9px;margin-top:22px}
 .authGate__actions .btn{min-height:43px}
+.authGate__actions .authGate__discord{display:flex;align-items:center;justify-content:center;min-height:56px;padding:14px 18px;font-size:13px;line-height:1.2;font-weight:800;text-align:center}
 .authGate__status{min-height:32px;margin-top:15px;color:#998da8;font-size:10px;line-height:1.5}
 .authGate__credit{margin-top:12px;color:#75677f;font-size:9px;letter-spacing:.08em}
 .mapWrap{position:absolute;inset:0;z-index:0;background:#08070b}
