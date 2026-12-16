@@ -1,0 +1,4 @@
+project_id = "mnhumbnyegthenpqkpcq"
+
+[functions.notify-registration]
+verify_jwt = false

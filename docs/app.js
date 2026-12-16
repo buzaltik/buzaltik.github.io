@@ -57,6 +57,8 @@ $sidebarClose?.addEventListener("click", () => setFilterPanelOpen(false));
 
 const $adminToggle = document.getElementById("adminToggle");
 const $authButton = document.getElementById("authButton");
+const $registrationBell = document.getElementById("registrationBell");
+const $registrationBellCount = document.getElementById("registrationBellCount");
 const $changeJournalTopBtn = document.getElementById("changeJournalTopBtn");
 const $addCategoryBtn = document.getElementById("addCategoryBtn");
 const $exportBtn = document.getElementById("exportBtn");
@@ -122,6 +124,7 @@ let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
 let realtimeChannel = null;
 let realtimeUserId = null;
+let pendingRegistrationCount = 0;
 let initialMapState = null;
 const dirtyAssetKeys = new Set();
 let supabaseSetupError = false;
@@ -802,6 +805,13 @@ function syncRealtimeSubscriptions() {
   realtimeChannel = null;
   realtimeUserId = currentUser.id;
 
+  const accessChanges = {
+    event: "*",
+    schema: "public",
+    table: "map_access_requests"
+  };
+  if (currentRole !== "owner") accessChanges.filter = `user_id=eq.${currentUser.id}`;
+
   realtimeChannel = supabaseClient.channel(`map-live-${currentUser.id}`)
     .on("postgres_changes", {
       event: "*",
@@ -812,13 +822,9 @@ function syncRealtimeSubscriptions() {
       if (!mapApproved) return;
       receiveRealtimeChangeLog(event.new?.payload);
     })
-    .on("postgres_changes", {
-      event: "*",
-      schema: "public",
-      table: "map_access_requests",
-      filter: `user_id=eq.${currentUser.id}`
-    }, () => {
-      if (currentUser) void refreshCurrentUser(currentUser, false);
+    .on("postgres_changes", accessChanges, () => {
+      if (currentRole === "owner") void refreshPendingRegistrationCount();
+      else if (currentUser) void refreshCurrentUser(currentUser, false);
     })
     .on("postgres_changes", {
       event: "*",
@@ -833,6 +839,37 @@ function syncRealtimeSubscriptions() {
         console.warn("Realtime для журнала и доступа временно недоступен:", status);
       }
     });
+}
+
+function renderRegistrationBellCount() {
+  const count = Math.max(0, pendingRegistrationCount);
+  if ($registrationBellCount) {
+    $registrationBellCount.textContent = count > 99 ? "99+" : String(count);
+    $registrationBellCount.hidden = count === 0;
+  }
+  if ($registrationBell) {
+    $registrationBell.title = count
+      ? `Ожидают подтверждения: ${count}`
+      : "Новых регистраций нет";
+    $registrationBell.setAttribute("aria-label", count
+      ? `Ожидают подтверждения регистрации: ${count}`
+      : "Новых регистраций нет");
+  }
+}
+
+async function refreshPendingRegistrationCount() {
+  if (!supabaseClient || !currentUser || currentRole !== "owner") {
+    pendingRegistrationCount = 0;
+    renderRegistrationBellCount();
+    return;
+  }
+  const { data, error } = await supabaseClient.rpc("count_pending_map_access_requests");
+  if (error) {
+    console.warn("Не удалось обновить число ожидающих регистраций:", error.message);
+    return;
+  }
+  pendingRegistrationCount = Number(data) || 0;
+  renderRegistrationBellCount();
 }
 
 async function loadApprovedMapState() {
@@ -1506,6 +1543,11 @@ $imageViewer?.addEventListener("click", event => {
 
 function updateAccountUI() {
   if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
+  if ($registrationBell) $registrationBell.hidden = !(currentUser && currentRole === "owner");
+  if (!(currentUser && currentRole === "owner")) {
+    pendingRegistrationCount = 0;
+    renderRegistrationBellCount();
+  }
   if ($changeJournalTopBtn) $changeJournalTopBtn.hidden = !editorAuthorized;
   if (!editorAuthorized) closeChangeJournalPanel();
   if ($adminToggle) {
@@ -1589,6 +1631,7 @@ async function refreshCurrentUser(user, enterEditor = false) {
     mapApproved = currentRole === "owner" || mapAccessStatus === "approved";
     editorAuthorized = mapApproved && (currentRole === "owner" || currentRole === "editor");
     syncRealtimeSubscriptions();
+    void refreshPendingRegistrationCount();
   }
   if (cloudReady) setAdmin(!!(enterEditor && editorAuthorized));
   updateAuthGate();
@@ -1886,11 +1929,11 @@ function openAccountModal() {
   openModal("Аккаунт", `
     <div class="accountSummary"><strong>${esc(currentUser.email || "Аккаунт")}</strong><span>${esc(roleText)}</span></div>
     ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">Для изменений попросите владельца добавить эту почту в список редакторов.</div>` : ""}
-    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="manageEditorsBtn">Управление доступом</button></div>` : ""}
+    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button></div>` : ""}
     ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
-  document.getElementById("manageEditorsBtn")?.addEventListener("click", () => { void openEditorAccessModal(); });
+  document.getElementById("registrationApprovalBtn")?.addEventListener("click", () => { void openEditorAccessModal(); });
   document.getElementById("openChangeJournalBtn")?.addEventListener("click", openChangeJournalPanel);
   document.getElementById("authRefreshRole")?.addEventListener("click", async () => {
     await refreshCurrentUser(currentUser, false);
@@ -1907,6 +1950,7 @@ async function openEditorAccessModal() {
   if (currentRole !== "owner") return;
   const { data, error } = await supabaseClient.rpc("list_registered_map_users");
   const entries = Array.isArray(data) ? data : [];
+  void refreshPendingRegistrationCount();
   const editorAlreadyAssigned = entries.some(entry => entry.role === "editor");
   const registeredUsers = entries.map(entry => {
     const confirmed = !!entry.email_confirmed_at;
@@ -1928,7 +1972,7 @@ async function openEditorAccessModal() {
     }
     return `<div class="accessRow"><div><strong>${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
   }).join("");
-  openModal("Доступ к редактированию", `
+  openModal("Подтверждение регистрации", `
     <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : `Зарегистрировано аккаунтов: ${entries.length}. Сначала одобрите доступ к карте после подтверждения почты. Право редактирования выдается отдельно; одновременно оно есть у владельца и одного редактора.`}</div>
     ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261217_manual_approval_realtime.sql</code>.</div>` : ""}
     <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">Пока никто не зарегистрировался.</div>` : "")}</div>
@@ -2271,6 +2315,7 @@ $adminToggle?.addEventListener("click", () => {
   else setAdmin(!isAdmin);
 });
 $authButton?.addEventListener("click", openAccountModal);
+$registrationBell?.addEventListener("click", () => { void openEditorAccessModal(); });
 $changeJournalTopBtn?.addEventListener("click", toggleChangeJournalPanel);
 $changeJournalClose?.addEventListener("click", closeChangeJournalPanel);
 $authGateSignup?.addEventListener("click", () => openAuthModal("signup"));
