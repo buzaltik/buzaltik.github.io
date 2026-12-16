@@ -1457,7 +1457,7 @@ async function openEditorAccessModal() {
     return `<div class="accessRow"><div><strong>${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
   }).join("");
   openModal("Доступ к редактированию", `
-    <div class="helpText">Зарегистрировано аккаунтов: ${entries.length}. Выдавайте право редактора только после подтверждения почты. Одновременно доступ к изменениям есть у владельца и одного редактора.</div>
+    <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : `Зарегистрировано аккаунтов: ${entries.length}. Выдавайте право редактора только после подтверждения почты. Одновременно доступ к изменениям есть у владельца и одного редактора.`}</div>
     ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261216_registered_users.sql</code>.</div>` : ""}
     <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">Пока никто не зарегистрировался.</div>` : "")}</div>
     <div id="editorAccessNotice" class="helpText" role="status"></div>

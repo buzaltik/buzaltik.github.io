@@ -230,7 +230,9 @@ create policy "Map editors can delete images"
 -- declare owner_user_id uuid;
 -- begin
 --   select id into owner_user_id from auth.users
---   where lower(email) = lower('ВАШ_EMAIL') limit 1;
+--   where lower(email) = lower('ВАШ_EMAIL')
+--     and email_confirmed_at is not null
+--   limit 1;
 --   if owner_user_id is null then
 --     raise exception 'Сначала зарегистрируйтесь и подтвердите эту почту на сайте';
 --   end if;
@@ -238,3 +240,5 @@ create policy "Map editors can delete images"
 --   values (owner_user_id, 'owner')
 --   on conflict (user_id) do update set role = 'owner';
 -- end $$;
+
+notify pgrst, 'reload schema';

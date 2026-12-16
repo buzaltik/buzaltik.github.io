@@ -75,3 +75,5 @@ revoke all on function public.grant_map_editor(text) from public;
 revoke all on function public.list_registered_map_users() from public;
 grant execute on function public.grant_map_editor(text) to authenticated;
 grant execute on function public.list_registered_map_users() to authenticated;
+
+notify pgrst, 'reload schema';
