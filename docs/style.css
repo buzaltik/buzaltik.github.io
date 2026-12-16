@@ -150,6 +150,20 @@ button{color:inherit}
 .changeEntry--undone .changeEntry__status{color:#9e90a9!important}
 .changeEntry__action{flex-shrink:0}
 .changeEntry__action .btn{padding:7px 9px;font-size:9px}
+.journalDrawer{position:fixed;z-index:1250;top:105px;right:14px;bottom:14px;width:min(440px,calc(100vw - 28px));display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(202,174,255,.2);border-radius:20px;background:rgba(15,12,21,.98);box-shadow:0 24px 70px rgba(0,0,0,.62);backdrop-filter:blur(20px);transform:translateX(calc(100% + 25px));opacity:0;pointer-events:none;transition:transform .22s cubic-bezier(.2,.8,.2,1),opacity .18s}
+.journalDrawer--open{transform:translateX(0);opacity:1;pointer-events:auto}
+.journalDrawer__header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 16px;border-bottom:1px solid var(--line-soft);background:linear-gradient(135deg,rgba(49,31,69,.45),rgba(17,14,24,.25))}
+.journalDrawer__title{margin-top:4px;color:#f1eafb;font-size:15px;font-weight:820;letter-spacing:-.025em}
+.journalDrawer__body{display:flex;flex:1;flex-direction:column;gap:10px;overflow:auto;padding:13px}
+.journalBulkActions{display:grid;gap:8px;padding:11px;border:1px solid #342a40;border-radius:12px;background:#100d16}
+.journalBulkActions .btn{width:100%;min-height:37px}
+.journalBulkActions__label{color:#c8bdd4;font-size:10px;font-weight:750}
+.journalCategorySelect{width:100%;min-height:37px;padding:7px 10px;border:1px solid #3b3047;border-radius:10px;background:#0d0b12;color:var(--text);outline:none;font-size:10px}
+.journalCategorySelect:focus{border-color:rgba(154,104,232,.78);box-shadow:0 0 0 3px rgba(154,104,232,.16)}
+.journalBulkActions__hint{color:#a59bb2;font-size:9px;line-height:1.45}
+.journalActionNotice{color:#cbb6e8;font-size:10px;line-height:1.45}
+.journalEntries{display:grid;gap:8px}
+.journalEntries__empty{padding:13px;border:1px dashed #342a40;border-radius:11px;color:#a99bb8;font-size:10px;text-align:center}
 .undoMove{position:absolute;z-index:700;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid rgba(201,168,255,.34);border-radius:12px;background:rgba(20,16,27,.96);color:#e8d9ff;box-shadow:0 8px 26px rgba(0,0,0,.42);font-size:11px;font-weight:760;cursor:pointer;backdrop-filter:blur(12px)}
 .undoMove:hover{border-color:#9a68e8;background:#2c1e3c}
 .undoMove span{font-size:17px;line-height:1}
@@ -240,6 +254,9 @@ button{color:inherit}
   .undoMove{bottom:12px;max-width:calc(100vw - 24px);white-space:nowrap}
   .changeEntry{align-items:stretch;flex-direction:column}
   .changeEntry__action{display:flex;justify-content:flex-end}
+  .journalDrawer{top:82px;right:8px;bottom:9px;width:calc(100vw - 16px);border-radius:17px}
+  .journalDrawer__header{padding:12px 13px}
+  .journalDrawer__body{padding:10px}
   .topbar{top:9px;left:9px;right:9px;min-height:64px;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;padding:8px;border-radius:17px}
   .brandMark{width:37px;height:37px;flex-basis:37px;border-radius:12px;font-size:17px}
   .topbarIdentity{gap:8px}

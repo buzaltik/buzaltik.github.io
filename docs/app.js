@@ -81,6 +81,9 @@ const $undoMoveBtn = document.getElementById("undoMoveBtn");
 const $imageViewer = document.getElementById("imageViewer");
 const $imageViewerImage = document.getElementById("imageViewerImage");
 const $imageViewerClose = document.getElementById("imageViewerClose");
+const $changeJournalPanel = document.getElementById("changeJournalPanel");
+const $changeJournalPanelBody = document.getElementById("changeJournalPanelBody");
+const $changeJournalClose = document.getElementById("changeJournalClose");
 
 const STORAGE_POINTS = "admap_points_v1";
 const STORAGE_CAT_ORDER = "admap_cat_order_v1";
@@ -600,6 +603,7 @@ function createPointChange(beforeEntry, afterEntry) {
     label,
     details,
     fields,
+    categories: [...new Set([before?.category, after?.category].filter(category => typeof category === "string" && category))],
     before,
     after,
     beforeIndex: beforeEntry?.index ?? null,
@@ -1416,6 +1420,7 @@ $imageViewer?.addEventListener("click", event => {
 function updateAccountUI() {
   if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
   if ($changeJournalTopBtn) $changeJournalTopBtn.hidden = !editorAuthorized;
+  if (!editorAuthorized) closeChangeJournalPanel();
   if ($adminToggle) {
     $adminToggle.hidden = false;
     if (!currentUser) $adminToggle.textContent = "Войти для правок";
@@ -1577,15 +1582,8 @@ function pointChangeUndoBlock(change) {
     : "Изменённые поля позже редактировались. Сначала отмените более позднюю правку.";
 }
 
-function undoSpecificPointChange(changeId) {
-  if (!editorAuthorized) return;
-  const change = changeLog.find(entry => entry.id === changeId);
-  if (!change) return;
-  const blocked = pointChangeUndoBlock(change);
-  if (blocked) {
-    alert(blocked);
-    return;
-  }
+function applyPointChangeUndo(change) {
+  if (pointChangeUndoBlock(change)) return false;
   const pointIndex = rawPoints.findIndex(point => point.id === change.pointId);
   if (change.type === "add") {
     rawPoints.splice(pointIndex, 1);
@@ -1601,21 +1599,101 @@ function undoSpecificPointChange(changeId) {
       if (Object.prototype.hasOwnProperty.call(before, key)) rawPoints[pointIndex][key] = before[key];
       else delete rawPoints[pointIndex][key];
     }
-  } else return;
+  } else return false;
 
   change.undoneAt = new Date().toISOString();
   change.undoneBy = currentRole === "owner" ? "Владелец" : "Редактор";
+  return true;
+}
+
+function undoSpecificPointChange(changeId) {
+  if (!editorAuthorized) return;
+  const change = changeLog.find(entry => entry.id === changeId);
+  if (!change) return;
+  const blocked = pointChangeUndoBlock(change);
+  if (blocked) {
+    alert(blocked);
+    return;
+  }
+  if (!confirm(`Ты уверен(а), что хочешь это сделать? Отменить запись «${change.label}»?`)) return;
+  if (!applyPointChangeUndo(change)) return;
   markerMoveHistory.length = 0;
   saveLocalState({ recordChanges: false });
   buildCategories(rawPoints);
   applyFiltersAndRender();
-  openChangeJournalModal();
+  renderChangeJournalPanel();
+  const notice = document.getElementById("journalActionNotice");
+  if (notice) notice.textContent = "Изменение отменено.";
 }
 
-function openChangeJournalModal() {
-  if (!editorAuthorized) return;
-  const entries = changeLog;
-  const rows = entries.map(change => {
+function undoPointChangeBatch(entries) {
+  let undone = 0;
+  for (const change of entries) {
+    if (!change.undoneAt && applyPointChangeUndo(change)) undone++;
+  }
+  if (undone) {
+    markerMoveHistory.length = 0;
+    saveLocalState({ recordChanges: false });
+    buildCategories(rawPoints);
+    applyFiltersAndRender();
+  }
+  renderChangeJournalPanel();
+  return { undone, skipped: entries.length - undone };
+}
+
+function getChangeCategories(change) {
+  return [...new Set([
+    ...(Array.isArray(change.categories) ? change.categories : []),
+    change.before?.category,
+    change.after?.category
+  ].filter(category => typeof category === "string" && category))];
+}
+
+function openChangeJournalPanel() {
+  if (!editorAuthorized || !$changeJournalPanel) return;
+  closeModal();
+  $changeJournalPanel.classList.add("journalDrawer--open");
+  $changeJournalPanel.setAttribute("aria-hidden", "false");
+  $changeJournalTopBtn?.setAttribute("aria-expanded", "true");
+  renderChangeJournalPanel();
+}
+
+function closeChangeJournalPanel() {
+  if (!$changeJournalPanel) return;
+  $changeJournalPanel.classList.remove("journalDrawer--open");
+  $changeJournalPanel.setAttribute("aria-hidden", "true");
+  $changeJournalTopBtn?.setAttribute("aria-expanded", "false");
+}
+
+function toggleChangeJournalPanel() {
+  if ($changeJournalPanel?.classList.contains("journalDrawer--open")) closeChangeJournalPanel();
+  else openChangeJournalPanel();
+}
+
+function renderChangeJournalPanel() {
+  if (!editorAuthorized || !$changeJournalPanelBody) return;
+  const previousCategory = document.getElementById("journalCategorySelect")?.value || "__all__";
+  const categorySet = new Set([
+    ...categoryOrder,
+    ...Object.keys(categoryMeta || {}),
+    ...rawPoints.map(point => point.category),
+    ...changeLog.flatMap(getChangeCategories)
+  ].filter(category => typeof category === "string" && category));
+  const categories = [...categorySet].sort((a, b) => {
+    const ai = categoryOrder.indexOf(a), bi = categoryOrder.indexOf(b);
+    if (ai >= 0 && bi >= 0) return ai - bi;
+    if (ai >= 0) return -1;
+    if (bi >= 0) return 1;
+    return getCategoryTitle(a).localeCompare(getCategoryTitle(b), "ru");
+  });
+  const selectedCategory = previousCategory === "__all__" || categories.includes(previousCategory) ? previousCategory : "__all__";
+  const activeChanges = changeLog.filter(change => !change.undoneAt);
+  const visibleEntries = selectedCategory === "__all__"
+    ? changeLog
+    : changeLog.filter(change => getChangeCategories(change).includes(selectedCategory));
+  const categoryChanges = visibleEntries.filter(change => !change.undoneAt);
+  const categoryOptions = categories.map(category => `<option value="${esc(category)}" ${category === selectedCategory ? "selected" : ""}>${esc(getCategoryTitle(category))}</option>`).join("");
+  const rows = visibleEntries.map(change => {
     const blocked = pointChangeUndoBlock(change);
     const at = new Date(change.at);
     const dateText = !Number.isNaN(at.getTime())
@@ -1632,16 +1710,45 @@ function openChangeJournalModal() {
       <div class="changeEntry__action">${undoButton}</div>
     </article>`;
   }).join("");
-  openModal("Журнал изменений", `
-    <div class="helpText">Последние 100 действий с метками: добавление, перенос, редактирование и удаление. Отменить можно конкретную запись; если метку меняли позже, сначала отмените более поздние правки.</div>
-    <div class="changeJournal">${rows || `<div class="helpText">Изменений меток пока нет.</div>`}</div>
-    <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
-  `);
-  $modalBody?.querySelectorAll("button[data-undo-change]").forEach(button => {
+  $changeJournalPanelBody.innerHTML = `
+    <div class="journalBulkActions">
+      <button id="journalUndoAllBtn" class="btn danger" type="button" ${activeChanges.length ? "" : "disabled"}>Отменить все активные (${activeChanges.length})</button>
+      <label class="journalBulkActions__label" for="journalCategorySelect">Категория для отмены</label>
+      <select id="journalCategorySelect" class="journalCategorySelect">
+        <option value="__all__" ${selectedCategory === "__all__" ? "selected" : ""}>Все категории · ${activeChanges.length} активных</option>
+        ${categoryOptions}
+      </select>
+      <button id="journalUndoCategoryBtn" class="btn btn--ghost" type="button" ${selectedCategory === "__all__" || !categoryChanges.length ? "disabled" : ""}>Отменить по категории (${categoryChanges.length})</button>
+      <div class="journalBulkActions__hint">Действия ограничены последними 100 записями журнала. После отмены записи останутся в истории с пометкой.</div>
+    </div>
+    <div id="journalActionNotice" class="journalActionNotice" role="status" aria-live="polite"></div>
+    <div class="journalEntries">${rows || `<div class="journalEntries__empty">В этой категории изменений нет.</div>`}</div>
+  `;
+
+  document.getElementById("journalCategorySelect")?.addEventListener("change", renderChangeJournalPanel);
+  document.getElementById("journalUndoAllBtn")?.addEventListener("click", () => {
+    const entries = changeLog.filter(change => !change.undoneAt);
+    if (!entries.length) return;
+    if (!confirm(`Ты уверен(а), что хочешь это сделать? Будут отменены все ${entries.length} активных записей журнала.`)) return;
+    const result = undoPointChangeBatch(entries);
+    const notice = document.getElementById("journalActionNotice");
+    if (notice) notice.textContent = `Отменено: ${result.undone}. Пропущено: ${result.skipped}.`;
+  });
+  document.getElementById("journalUndoCategoryBtn")?.addEventListener("click", () => {
+    const category = document.getElementById("journalCategorySelect")?.value || "__all__";
+    if (category === "__all__") return;
+    const entries = changeLog.filter(change => !change.undoneAt && getChangeCategories(change).includes(category));
+    if (!entries.length) return;
+    if (!confirm(`Ты уверен(а), что хочешь это сделать? Будут отменены ${entries.length} активных записей категории «${getCategoryTitle(category)}».`)) return;
+    const result = undoPointChangeBatch(entries);
+    const notice = document.getElementById("journalActionNotice");
+    if (notice) notice.textContent = `Отменено: ${result.undone}. Пропущено: ${result.skipped}.`;
+  });
+  $changeJournalPanelBody.querySelectorAll("button[data-undo-change]").forEach(button => {
     button.addEventListener("click", () => {
       const id = button.getAttribute("data-undo-change") || "";
       const change = changeLog.find(entry => entry.id === id);
-      if (!change || !confirm(`Отменить действие «${change.label}»?`)) return;
+      if (!change) return;
       undoSpecificPointChange(id);
     });
   });
@@ -1658,7 +1765,7 @@ function openAccountModal() {
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
   document.getElementById("manageEditorsBtn")?.addEventListener("click", () => { void openEditorAccessModal(); });
-  document.getElementById("openChangeJournalBtn")?.addEventListener("click", openChangeJournalModal);
+  document.getElementById("openChangeJournalBtn")?.addEventListener("click", openChangeJournalPanel);
   document.getElementById("authRefreshRole")?.addEventListener("click", async () => {
     await refreshCurrentUser(currentUser, false);
     openAccountModal();
@@ -2016,7 +2123,8 @@ $adminToggle?.addEventListener("click", () => {
   else setAdmin(!isAdmin);
 });
 $authButton?.addEventListener("click", openAccountModal);
-$changeJournalTopBtn?.addEventListener("click", openChangeJournalModal);
+$changeJournalTopBtn?.addEventListener("click", toggleChangeJournalPanel);
+$changeJournalClose?.addEventListener("click", closeChangeJournalPanel);
 $authGateSignup?.addEventListener("click", () => openAuthModal("signup"));
 $authGateLogin?.addEventListener("click", () => openAuthModal("login"));
 $undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
