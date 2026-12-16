@@ -56,10 +56,13 @@ end $$;
 
 `docs/supabase-config.js` содержит URL проекта и публичный Publishable key, который предназначен для браузера. Пароль базы и Secret key в этот файл добавлять нельзя.
 
-## Публикация на GitHub Pages
+## Карта онлайн
 
-Загрузите содержимое архива в свой репозиторий, затем откройте **Settings → Pages** и выберите ветку `main` и папку `/docs`. После публикации GitHub покажет ссылку на **Путевой Атлас**.
+Сайт опубликован на GitHub Pages: <https://buzalt1919.github.io/putevoy-atlas/>. Новые коммиты в ветку `main` автоматически обновляют страницу из папки `/docs`.
 
-После публикации добавьте адрес Pages и его вариант с `/**` в **Authentication → URL Configuration → Redirect URLs**, чтобы ссылки подтверждения почты возвращали на сайт.
+Перед регистрацией пользователей добавьте в **Supabase → Authentication → URL Configuration**:
 
-Публичный репозиторий и опубликованные изображения будут доступны всем посетителям.
+- Site URL: `https://buzalt1919.github.io/putevoy-atlas/`
+- Redirect URL: `https://buzalt1919.github.io/putevoy-atlas/**`
+
+Для разработки сохраните также локальный Redirect URL `http://localhost:8000/docs/**`. Публичный репозиторий и опубликованные изображения доступны всем посетителям.
