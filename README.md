@@ -31,7 +31,7 @@ py -m http.server 8000
 
 1. Создайте проект Supabase, затем откройте **SQL Editor → New query**.
 2. Откройте `supabase/setup.sql`, скопируйте весь файл в SQL Editor и нажмите **Run**. Скрипт создаёт таблицы, правила RLS и хранилище, где редакторы могут загружать изображения, а посетители — просматривать их.
-3. В **Authentication → URL Configuration** задайте Site URL `http://localhost:8000/docs/` и добавьте Redirect URL `http://localhost:8000/docs/**`.
+3. В **Authentication → URL Configuration** задайте Site URL `https://buzaltik.github.io/` и добавьте Redirect URL `https://buzaltik.github.io/**`. Для локальной разработки также добавьте `http://localhost:8000/docs/**`.
 4. Запустите сайт по инструкции выше, нажмите **Войти → Создать аккаунт**, зарегистрируйте свою почту и подтвердите её по ссылке из письма.
 5. В SQL Editor выполните этот одноразовый запрос, подставив свою почту:
 
@@ -58,11 +58,11 @@ end $$;
 
 ## Карта онлайн
 
-Сайт опубликован на GitHub Pages: <https://buzalt1919.github.io/putevoy-atlas/>. Новые коммиты в ветку `main` автоматически обновляют страницу из папки `/docs`.
+Сайт опубликован на GitHub Pages: <https://buzaltik.github.io/>. Репозиторий сайта: <https://github.com/buzaltik/buzaltik.github.io>. Новые коммиты в ветку `main` автоматически обновляют страницу из папки `/docs`.
 
 Перед регистрацией пользователей добавьте в **Supabase → Authentication → URL Configuration**:
 
-- Site URL: `https://buzalt1919.github.io/putevoy-atlas/`
-- Redirect URL: `https://buzalt1919.github.io/putevoy-atlas/**`
+- Site URL: `https://buzaltik.github.io/`
+- Redirect URL: `https://buzaltik.github.io/**`
 
 Для разработки сохраните также локальный Redirect URL `http://localhost:8000/docs/**`. Публичный репозиторий и опубликованные изображения доступны всем посетителям.
