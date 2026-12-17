@@ -1115,7 +1115,7 @@ let rawPoints = [];
 let visiblePoints = [];
 let droppedOutOfBounds = 0;
 
-let userForcedNone = false;
+let userForcedNone = true;
 
 const enabledCategories = new Set();
 let searchQuery = "";
@@ -1369,6 +1369,7 @@ const markersLayer = L.layerGroup().addTo(map);
 const pointMarkerCache = new Map();
 let markerRenderFrame = 0;
 let markerFiltersDirty = true;
+let mapZooming = false;
 let activePointPopup = null;
 const pointPopup = L.popup({
   maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
@@ -1942,9 +1943,22 @@ function renderFilteredMarkers() {
       pointMarkerCache.delete(pointId);
     }
   }
+  if (!mapZooming) {
+    const markerPane = map.getPane("markerPane");
+    if (markerPane) markerPane.style.visibility = "";
+  }
   updateMoveUndoButton();
 }
 
+map.on("zoomstart", () => {
+  mapZooming = true;
+  const markerPane = map.getPane("markerPane");
+  if (markerPane) markerPane.style.visibility = "hidden";
+});
+map.on("zoomend", () => {
+  mapZooming = false;
+  scheduleMarkerRender();
+});
 map.on("moveend", scheduleMarkerRender);
 
 async function init() {
@@ -3651,7 +3665,7 @@ $backupImportInput?.addEventListener("change", async (event) => {
     categoryFolderAssignments = backup.categoryFolderAssignments && typeof backup.categoryFolderAssignments === "object" ? backup.categoryFolderAssignments : {};
     normalizeLootData();
     enabledCategories.clear();
-    userForcedNone = false;
+    userForcedNone = true;
     saveLocalState();
     location.reload();
   } catch (error) {
@@ -3702,7 +3716,7 @@ $resetLocalBtn?.addEventListener("click", async () => {
   await removeSavedAsset("mapBackground");
   setMapImage("map.webp", 3734, 5600);
   enabledCategories.clear();
-  userForcedNone = false;
+  userForcedNone = true;
   clearLocalState();
   buildCategories(rawPoints);
   applyFiltersAndRender();
