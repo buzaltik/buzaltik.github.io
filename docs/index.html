@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-17-9" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-17-10" />
 </head>
 <body>
   <div class="layout">
@@ -27,7 +27,10 @@
       </div>
 
       <div class="topbarSearchBlock">
-        <label class="searchFrame" for="search"><span class="searchGlyph" aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Найти место, ресурс или объект…" /></label>
+        <div class="searchWithSuggestions">
+          <label class="searchFrame" for="search"><span class="searchGlyph" aria-hidden="true">⌕</span><input id="search" type="search" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="resourceSuggestions" placeholder="Найти место, предмет или ресурс…" /></label>
+          <div id="resourceSuggestions" class="resourceSuggestions" role="listbox" aria-label="Найденные предметы" hidden></div>
+        </div>
         <div class="muted statsPill" id="stats">Загрузка…</div>
       </div>
 
@@ -165,6 +168,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-17-16"></script>
+  <script src="./app.js?v=2026-12-17-17"></script>
 </body>
 </html>

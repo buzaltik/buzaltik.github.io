@@ -23,6 +23,7 @@ map.options.maxBoundsViscosity = 1.0;
 
 const $categories = document.getElementById("categories");
 const $search = document.getElementById("search");
+const $resourceSuggestions = document.getElementById("resourceSuggestions");
 const $stats = document.getElementById("stats");
 const $sidebar = document.getElementById("sidebar");
 const $filtersToggle = document.getElementById("filtersToggle");
@@ -599,7 +600,7 @@ function createPointChange(beforeEntry, afterEntry) {
   const positionOnly = fields.length > 0 && fields.every(key => key === "x" || key === "y");
   const type = !before ? "add" : !after ? "delete" : positionOnly ? "move" : "edit";
   const title = point?.name || getCategoryTitle(point?.category) || point?.category || "метка";
-  const fieldLabels = { name: "название", desc: "описание", category: "категория", descriptionImage: "картинка описания", markerIcon: "индивидуальная иконка", x: "координата X", y: "координата Y" };
+  const fieldLabels = { name: "название", desc: "описание", category: "категория", descriptionImage: "картинка описания", markerIcon: "индивидуальная иконка", loot: "добываемые предметы", x: "координата X", y: "координата Y" };
   const shortValue = value => {
     const text = String(value || "").trim();
     if (!text) return "пусто";
@@ -624,6 +625,7 @@ function createPointChange(beforeEntry, afterEntry) {
       if (key === "category") return `Категория: ${getCategoryTitle(before.category) || before.category} → ${getCategoryTitle(after.category) || after.category}`;
       if (key === "descriptionImage") return `Картинка: ${!before.descriptionImage ? "добавлена" : !after.descriptionImage ? "удалена" : "заменена"}`;
       if (key === "markerIcon") return `Индивидуальная иконка: ${!before.markerIcon ? "добавлена" : !after.markerIcon ? "удалена, используется иконка категории" : "заменена"}`;
+      if (key === "loot") return `Что добывается: ${shortValue((before.loot || []).join(", "))} → ${shortValue((after.loot || []).join(", "))}`;
       return fieldLabels[key] || key;
     }).join(" · ");
   }
@@ -1126,6 +1128,41 @@ function getPointDescription(point) {
   return personal || String(categoryMeta?.[point?.category]?.description || "").trim();
 }
 
+function parseLootItems(value) {
+  const entries = Array.isArray(value) ? value : String(value || "").split(/[,;\n]+/);
+  const unique = new Map();
+  for (const entry of entries) {
+    const item = String(entry || "").trim();
+    const key = norm(item);
+    if (item && key && !unique.has(key)) unique.set(key, item);
+  }
+  return [...unique.values()];
+}
+
+function getPointLoot(point) {
+  return parseLootItems([
+    ...parseLootItems(categoryMeta?.[point?.category]?.loot),
+    ...parseLootItems(point?.loot)
+  ]);
+}
+
+function findLootSearchSuggestions(query) {
+  if (!query) return [];
+  const matches = new Map();
+  for (const point of rawPoints) {
+    const category = point.category || "building";
+    for (const item of getPointLoot(point)) {
+      const key = norm(item);
+      if (!key.includes(query)) continue;
+      if (!matches.has(key)) matches.set(key, { name: item, categories: new Set(), points: 0 });
+      const match = matches.get(key);
+      match.categories.add(getCategoryTitle(category));
+      match.points++;
+    }
+  }
+  return [...matches.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+}
+
 function getDotDivIcon(color) {
   return L.divIcon({
     className: "",
@@ -1168,6 +1205,7 @@ function preparePoints(points) {
       category: !p.category || p.category === "other" ? "building" : p.category,
       descriptionImage: p.descriptionImage ?? null,
       markerIcon: p.markerIcon ?? null,
+      loot: parseLootItems(p.loot),
       x: Number(p.x),
       y: Number(p.y)
     });
@@ -1469,16 +1507,40 @@ function closeMarkerMenu() {
 }
 
 function pointMatches(p) {
-  if (!enabledCategories.has(p.category)) return false;
-  if (!searchQuery) return true;
+  if (!searchQuery) return enabledCategories.has(p.category);
 
   const q = searchQuery;
+  if (getPointLoot(p).some(item => norm(item).includes(q))) return true;
+  if (!enabledCategories.has(p.category)) return false;
   return (
     norm(p.name).includes(q) ||
     norm(getPointDescription(p)).includes(q) ||
     norm(p.category).includes(q) ||
     norm(getCategoryTitle(p.category)).includes(q)
   );
+}
+
+function renderResourceSuggestions() {
+  if (!$resourceSuggestions) return;
+  const suggestions = findLootSearchSuggestions(searchQuery);
+  if (!suggestions.length) {
+    $resourceSuggestions.hidden = true;
+    $resourceSuggestions.innerHTML = "";
+    $search?.setAttribute("aria-expanded", "false");
+    return;
+  }
+  $resourceSuggestions.innerHTML = suggestions.slice(0, 8).map(item => {
+    const categories = [...item.categories].sort((a, b) => a.localeCompare(b, "ru")).join(", ");
+    return `<button class="resourceSuggestion" type="button" role="option" data-loot-query="${esc(item.name)}"><b>${esc(item.name)}</b><small>Добывается в категориях: ${esc(categories)} · ${item.points} меток</small></button>`;
+  }).join("") + `<div class="resourceSuggestionNote">Поиск предмета объединяет совпадения между категориями, даже если их фильтры выключены.</div>`;
+  $resourceSuggestions.hidden = false;
+  $search?.setAttribute("aria-expanded", "true");
+}
+
+function closeResourceSuggestions() {
+  if (!$resourceSuggestions) return;
+  $resourceSuggestions.hidden = true;
+  $search?.setAttribute("aria-expanded", "false");
 }
 
 function updateMoveUndoButton() {
@@ -1532,11 +1594,14 @@ function applyFiltersAndRender() {
 
     const title = p.name || getCategoryTitle(p.category) || p.category;
     const description = getPointDescription(p).split(/\r?\n/).map(esc).join("<br>");
+    const loot = getPointLoot(p);
+    const lootHtml = loot.length ? `<div class="popupLoot"><b>Добывается:</b> ${loot.map(esc).join(", ")}</div>` : "";
     const descriptionImage = p.descriptionImage ? (assetCache.get(p.descriptionImage) || p.descriptionImage) : "";
     const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
     const popupHtml = `
       <b>${esc(title)}</b>
       ${description ? `<div class="popupDescription">${description}</div>` : ""}
+      ${lootHtml}
       ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
       ${isAdmin ? `<hr style="opacity:.2"><button data-edit-point="${esc(p.id)}" style="padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;">Редактировать</button>` : ""}
       ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Пожаловаться на метку</button></div>` : ""}
@@ -1704,7 +1769,26 @@ async function init() {
 
 $search?.addEventListener("input", (e) => {
   searchQuery = norm(e.target.value);
+  renderResourceSuggestions();
   applyFiltersAndRender();
+});
+$search?.addEventListener("focus", renderResourceSuggestions);
+$search?.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeResourceSuggestions();
+});
+$resourceSuggestions?.addEventListener("click", event => {
+  const button = event.target.closest("button[data-loot-query]");
+  if (!button) return;
+  const value = button.getAttribute("data-loot-query") || "";
+  if ($search) $search.value = value;
+  searchQuery = norm(value);
+  closeResourceSuggestions();
+  applyFiltersAndRender();
+});
+document.addEventListener("click", event => {
+  if ($resourceSuggestions && !$resourceSuggestions.contains(event.target) && !$search?.contains(event.target)) {
+    closeResourceSuggestions();
+  }
 });
 
 function openModal(title, html) {
@@ -1722,6 +1806,7 @@ function openUsageGuide() {
       <section><h3>Просмотр карты</h3><ul>
         <li>Перетаскивайте карту мышью, приближайте и отдаляйте колёсиком.</li>
         <li>Введите название места, ресурса или объекта в поиск.</li>
+        <li>Ищите предмет из списка добычи: подсказка покажет категории, где он встречается, а карта объединит найденные метки.</li>
         <li>Включайте и выключайте папки или отдельные категории слева.</li>
         <li>Нажмите на метку, чтобы прочитать описание. Нажмите на картинку в описании, чтобы увеличить её.</li>
       </ul></section>
@@ -1742,7 +1827,7 @@ function openUsageGuide() {
         <li>Перетащите серую метку на новое место. После отпускания откроется форма предложения — проверьте данные и отправьте её.</li>
         <li>Чтобы сообщить о проблеме, выберите «Пожаловаться на метку» и опишите, что не так.</li>
       </ul></section>
-      ${editorAuthorized ? `<section><h3>Прямое редактирование</h3><ul><li>Включите «Настроить карту», чтобы добавлять и менять метки сразу.</li><li>В настройках категории задаётся общее описание. У метки можно оставить поле описания пустым или заполнить личный текст, который заменит общее описание.</li><li>В редакторе точки можно загрузить отдельную иконку, не связанную с категорией. Все изменения доступны в журнале.</li></ul></section>` : ""}
+      ${editorAuthorized ? `<section><h3>Прямое редактирование</h3><ul><li>Включите «Настроить карту», чтобы добавлять и менять метки сразу.</li><li>В настройках категории задаётся общее описание и список добычи. У метки можно оставить поле описания пустым или заполнить личный текст; личные предметы добавляются к списку категории.</li><li>В редакторе точки можно загрузить отдельную иконку, не связанную с категорией. Все изменения доступны в журнале.</li></ul></section>` : ""}
       ${!currentUser ? `<div class="helpText">Гости могут искать и просматривать метки. Для личных пресетов и предложений войдите или создайте аккаунт.</div>` : !mapApproved ? `<div class="helpText">Аккаунт создан. Для предложений дождитесь подтверждения доступа владельцем; карту и категории можно просматривать.</div>` : ""}
     </div>
     <div class="formActions"><button class="btn" type="button" data-close>Понятно</button></div>
@@ -2832,6 +2917,7 @@ $proposalMoveCancel?.addEventListener("click", cancelProposalMoveMode);
 function openCategoryEditor(cat) {
   const currentTitle = getCategoryTitle(cat);
   const currentDescription = categoryMeta?.[cat]?.description || "";
+  const currentLoot = parseLootItems(categoryMeta?.[cat]?.loot).join("\n");
   const currentIcon = categoryMeta?.[cat]?.icon || "";
   const currentFolder = categoryFolderId(cat);
   openModal("Метка / Категория", `
@@ -2848,6 +2934,11 @@ function openCategoryEditor(cat) {
       <label>Общее описание категории</label>
       <textarea class="field" id="catDescription" maxlength="6000" placeholder="Показывается у меток этой категории без личного описания">${esc(currentDescription)}</textarea>
       <div class="helpText">У метки с личным описанием будет показан её текст. Если личное описание пустое, будет показано это общее описание.</div>
+    </div>
+    <div class="formRow">
+      <label>Что добывается?</label>
+      <textarea class="field" id="catLoot" maxlength="3000" placeholder="Например: Кровь, Шкура, Кость">${esc(currentLoot)}</textarea>
+      <div class="helpText">Укажите предметы через запятую или с новой строки. Они будут доступны для всех меток категории и в общем поиске ресурсов.</div>
     </div>
     <div class="formRow">
       <label>Картинка для меток этой категории</label>
@@ -2884,12 +2975,15 @@ function openCategoryEditor(cat) {
   $save?.addEventListener("click", () => {
     const title = String(document.getElementById("catTitle")?.value || "").trim();
     const description = String(document.getElementById("catDescription")?.value || "").trim();
+    const loot = parseLootItems(document.getElementById("catLoot")?.value || "");
     const folderId = String(document.getElementById("catFolder")?.value || "__unfiled__");
     if (folderId === "__unfiled__") delete categoryFolderAssignments[cat];
     else categoryFolderAssignments[cat] = folderId;
     categoryMeta[cat] = { ...(categoryMeta[cat] || {}), title: title || cat };
     if (description) categoryMeta[cat].description = description;
     else delete categoryMeta[cat].description;
+    if (loot.length) categoryMeta[cat].loot = loot;
+    else delete categoryMeta[cat].loot;
     if (selectedIcon) categoryMeta[cat].icon = selectedIcon;
     else delete categoryMeta[cat].icon;
     iconCache.clear();
@@ -2941,6 +3035,11 @@ function createCategoryFlow() {
       <label>Общее описание категории (необязательно)</label>
       <textarea class="field" id="newCatDescription" maxlength="6000" placeholder="Показывается у меток без личного описания"></textarea>
     </div>
+    <div class="formRow">
+      <label>Что добывается? (необязательно)</label>
+      <textarea class="field" id="newCatLoot" maxlength="3000" placeholder="Например: Кровь, Шкура, Кость"></textarea>
+      <div class="helpText">Общий список для всех меток этой категории. Предметы можно разделить запятыми или переносами строк.</div>
+    </div>
     <div class="formActions">
       <button class="btn" type="button" id="newCatCreateBtn">Создать</button>
       <button class="btn btn--ghost" type="button" data-close>Отмена</button>
@@ -2952,6 +3051,7 @@ function createCategoryFlow() {
     const id = String(document.getElementById("newCatId")?.value || "").trim();
     const title = String(document.getElementById("newCatTitle")?.value || "").trim();
     const description = String(document.getElementById("newCatDescription")?.value || "").trim();
+    const loot = parseLootItems(document.getElementById("newCatLoot")?.value || "");
     if (!id) {
       alert("Укажи техническое имя категории.");
       return;
@@ -2963,6 +3063,7 @@ function createCategoryFlow() {
     if (!categoryOrder.includes(id)) categoryOrder.push(id);
     categoryMeta[id] = { ...(categoryMeta[id] || {}), title: title || id };
     if (description) categoryMeta[id].description = description;
+    if (loot.length) categoryMeta[id].loot = loot;
     enabledCategories.add(id);
     saveLocalState();
     buildCategories(rawPoints);
@@ -2983,6 +3084,7 @@ function openPointEditor(pointId) {
   const catOptions = cats.map(c => `<option value="${esc(c)}" ${c === p.category ? "selected" : ""}>${esc(getCategoryTitle(c))}</option>`).join("");
   const currentDescriptionImage = p.descriptionImage || "";
   const currentMarkerIcon = p.markerIcon || "";
+  const currentLoot = parseLootItems(p.loot).join("\n");
 
   openModal("Точка", `
     <div class="formRow">
@@ -3005,6 +3107,11 @@ function openPointEditor(pointId) {
       <label>Категория</label>
       <select class="field" id="pCategory">${catOptions}</select>
       <div class="helpText">Нужна новая метка? Нажми <b>+ Метка</b> сверху или просто введи новый id в JSON после экспорта.</div>
+    </div>
+    <div class="formRow">
+      <label>Что добывается у этой метки?</label>
+      <textarea class="field" id="pLoot" maxlength="3000" placeholder="Например: Редкий трофей">${esc(currentLoot)}</textarea>
+      <div class="helpText">Добавьте предметы, которые добываются только у этой метки. Они объединятся с общим списком категории и будут доступны в поиске.</div>
     </div>
     <div class="formRow">
       <label>Индивидуальная иконка на карте</label>
@@ -3072,6 +3179,7 @@ function openPointEditor(pointId) {
     p.category = String(document.getElementById("pCategory")?.value || "building").trim() || "building";
     p.descriptionImage = selectedDescriptionImage || null;
     p.markerIcon = selectedMarkerIcon || null;
+    p.loot = parseLootItems(document.getElementById("pLoot")?.value || "");
     enabledCategories.add(p.category);
     saveLocalState();
     buildCategories(rawPoints);
