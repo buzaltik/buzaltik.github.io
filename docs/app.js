@@ -9,7 +9,7 @@ const map = L.map("map", {
   zoomControl: false,
   attributionControl: false,
   preferCanvas: true,
-  markerZoomAnimation: false
+  markerZoomAnimation: true
 });
 L.control.zoom({ position: "bottomright" }).addTo(map);
 
@@ -1365,11 +1365,22 @@ function getDotDivIcon(color) {
   });
 }
 
-const markersLayer = L.layerGroup().addTo(map);
-const pointMarkerCache = new Map();
+const pointCanvas = L.DomUtil.create("canvas", "buzmapPointCanvas", map.getPane("markerPane"));
+pointCanvas.setAttribute("aria-hidden", "true");
+Object.assign(pointCanvas.style, {
+  position: "absolute",
+  left: "0",
+  top: "0",
+  pointerEvents: "none"
+});
+const pointCanvasContext = pointCanvas.getContext("2d");
+const pointCanvasIconCache = new Map();
+let canvasVisiblePoints = [];
 let markerRenderFrame = 0;
 let markerFiltersDirty = true;
-let mapZooming = false;
+let pointCanvasDrawFrame = 0;
+let pointCanvasDrag = null;
+let suppressPointCanvasClick = false;
 let activePointPopup = null;
 const pointPopup = L.popup({
   maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
@@ -1406,6 +1417,148 @@ function bindPointPopupActions() {
 
 pointPopup.on("popupopen", event => {
   if (event.popup === pointPopup) bindPointPopupActions();
+});
+
+function schedulePointCanvasDraw() {
+  if (pointCanvasDrawFrame) return;
+  pointCanvasDrawFrame = requestAnimationFrame(() => {
+    pointCanvasDrawFrame = 0;
+    drawPointCanvas();
+  });
+}
+
+function getPointCanvasIcon(point) {
+  const iconPath = point.markerIcon || categoryMeta?.[point.category]?.icon || "";
+  return iconPath ? (assetCache.get(iconPath) || iconPath) : "";
+}
+
+function drawPointCanvas() {
+  const size = map.getSize();
+  if (!size.x || !size.y || !pointCanvasContext) return;
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);
+  const pixelWidth = Math.round(size.x * pixelRatio);
+  const pixelHeight = Math.round(size.y * pixelRatio);
+  if (pointCanvas.width !== pixelWidth) pointCanvas.width = pixelWidth;
+  if (pointCanvas.height !== pixelHeight) pointCanvas.height = pixelHeight;
+  pointCanvas.style.width = `${size.x}px`;
+  pointCanvas.style.height = `${size.y}px`;
+  pointCanvas.style.pointerEvents = isAdmin ? "auto" : "none";
+
+  const topLeft = map.containerPointToLayerPoint([0, 0]);
+  L.DomUtil.setPosition(pointCanvas, topLeft);
+  pointCanvasContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  pointCanvasContext.clearRect(0, 0, size.x, size.y);
+
+  for (const point of canvasVisiblePoints) {
+    const layerPoint = map.latLngToLayerPoint([point.y, point.x]);
+    const x = layerPoint.x - topLeft.x;
+    const y = layerPoint.y - topLeft.y;
+    if (x < -24 || y < -24 || x > size.x + 24 || y > size.y + 24) continue;
+
+    const iconUrl = getPointCanvasIcon(point);
+    let image = null;
+    if (iconUrl) {
+      image = pointCanvasIconCache.get(iconUrl);
+      if (!image) {
+        image = new Image();
+        pointCanvasIconCache.set(iconUrl, image);
+        image.onload = schedulePointCanvasDraw;
+        image.src = iconUrl;
+      }
+    }
+    if (image?.complete && image.naturalWidth) {
+      pointCanvasContext.drawImage(image, x - 20, y - 20, 39, 39);
+      continue;
+    }
+
+    pointCanvasContext.beginPath();
+    pointCanvasContext.arc(x, y, 7, 0, Math.PI * 2);
+    pointCanvasContext.fillStyle = hashColor(point.category || "building");
+    pointCanvasContext.fill();
+    pointCanvasContext.lineWidth = 2;
+    pointCanvasContext.strokeStyle = "rgba(255,255,255,.9)";
+    pointCanvasContext.stroke();
+  }
+}
+
+function findPointAtCanvasPoint(containerPoint) {
+  let nearest = null;
+  let nearestDistance = Infinity;
+  for (let index = canvasVisiblePoints.length - 1; index >= 0; index--) {
+    const point = canvasVisiblePoints[index];
+    const markerPoint = map.latLngToContainerPoint([point.y, point.x]);
+    const dx = markerPoint.x - containerPoint.x;
+    const dy = markerPoint.y - containerPoint.y;
+    const distance = dx * dx + dy * dy;
+    const radius = getPointCanvasIcon(point) ? 21 : 10;
+    if (distance <= radius * radius && distance < nearestDistance) {
+      nearest = point;
+      nearestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+pointCanvas.addEventListener("mousedown", event => {
+  if (!isAdmin || event.button !== 0 || pointCanvasDrag) return;
+  const rect = map.getContainer().getBoundingClientRect();
+  const containerPoint = L.point(event.clientX - rect.left, event.clientY - rect.top);
+  const point = findPointAtCanvasPoint(containerPoint);
+  if (!point) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  const mapDraggingWasEnabled = !!map.dragging?.enabled();
+  if (mapDraggingWasEnabled) map.dragging.disable();
+  pointCanvasDrag = {
+    point,
+    startClientX: event.clientX,
+    startClientY: event.clientY,
+    originalX: Number(point.x),
+    originalY: Number(point.y),
+    moved: false,
+    mapDraggingWasEnabled
+  };
+});
+
+document.addEventListener("mousemove", event => {
+  if (!pointCanvasDrag) return;
+  const drag = pointCanvasDrag;
+  if (!drag.moved && Math.hypot(event.clientX - drag.startClientX, event.clientY - drag.startClientY) < 3) return;
+  drag.moved = true;
+  event.preventDefault();
+  const rect = map.getContainer().getBoundingClientRect();
+  const latlng = map.containerPointToLatLng(L.point(event.clientX - rect.left, event.clientY - rect.top));
+  drag.point.x = Number(Math.max(0, Math.min(IMG_W, latlng.lng)).toFixed(2));
+  drag.point.y = Number(Math.max(0, Math.min(IMG_H, latlng.lat)).toFixed(2));
+  schedulePointCanvasDraw();
+});
+
+document.addEventListener("mouseup", () => {
+  if (!pointCanvasDrag) return;
+  const drag = pointCanvasDrag;
+  pointCanvasDrag = null;
+  if (drag.mapDraggingWasEnabled) map.dragging.enable();
+  if (!drag.moved || (drag.originalX === drag.point.x && drag.originalY === drag.point.y)) return;
+
+  markerMoveHistory.push({ pointId: drag.point.id, x: drag.originalX, y: drag.originalY });
+  if (markerMoveHistory.length > 30) markerMoveHistory.shift();
+  suppressPointCanvasClick = true;
+  setTimeout(() => { suppressPointCanvasClick = false; }, 0);
+  if (activePointPopup?.id === drag.point.id) {
+    map.closePopup(pointPopup);
+    activePointPopup = null;
+  }
+  saveLocalState();
+  updateMoveUndoButton();
+  applyFiltersAndRender();
+});
+
+pointCanvas.addEventListener("click", event => {
+  if (!suppressPointCanvasClick) return;
+  event.preventDefault();
+  event.stopPropagation();
+  suppressPointCanvasClick = false;
 });
 
 function preparePoints(points) {
@@ -1682,12 +1835,8 @@ function openMarkerMenu(event) {
     event.originalEvent?.preventDefault();
     return;
   }
-  const eventTarget = event.originalEvent?.target;
-  const hitMarker = eventTarget && markersLayer.getLayers().find(layer => layer.getElement()?.contains(eventTarget));
-  if (hitMarker) {
-    const point = rawPoints.find(item => item.id === hitMarker._buzPointId);
-    if (point) return openPointActionsMenu(event, point);
-  }
+  const hitPoint = findPointAtCanvasPoint(event.containerPoint);
+  if (hitPoint) return openPointActionsMenu(event, hitPoint);
   event.originalEvent?.preventDefault();
   pendingMarkerId = null;
   pendingPoint = { x: event.latlng.lng, y: event.latlng.lat };
@@ -1811,20 +1960,6 @@ function scheduleMarkerRender() {
   markerRenderFrame = requestAnimationFrame(renderFilteredMarkers);
 }
 
-function getPointMarkerSignature(point) {
-  const category = point.category || "building";
-  const iconPath = point.markerIcon || categoryMeta?.[category]?.icon || "";
-  const iconUrl = iconPath ? (assetCache.get(iconPath) || iconPath) : "";
-  return JSON.stringify([
-    point.id,
-    point.x,
-    point.y,
-    category,
-    iconUrl,
-    !!isAdmin
-  ]);
-}
-
 function getPointPopupHtml(point) {
   const category = point.category || "building";
   const title = point.name || getCategoryTitle(category) || category;
@@ -1843,9 +1978,9 @@ function getPointPopupHtml(point) {
   `;
 }
 
-function openPointPopup(marker, point) {
+function openPointPopup(latlng, point) {
   activePointPopup = point;
-  pointPopup.setLatLng(marker.getLatLng());
+  pointPopup.setLatLng(latlng);
   pointPopup.setContent(getPointPopupHtml(point));
   map.openPopup(pointPopup);
   bindPointPopupActions();
@@ -1870,95 +2005,21 @@ function renderFilteredMarkers() {
   } catch {
     markerViewport = L.latLngBounds(bounds);
   }
-  const inViewport = visiblePoints.filter(point => markerViewport.contains([point.y, point.x]));
+  canvasVisiblePoints = visiblePoints.filter(point => markerViewport.contains([point.y, point.x]));
+  drawPointCanvas();
 
-  const wantedIds = new Set();
-  for (const p of inViewport) {
-    wantedIds.add(p.id);
-    const signature = getPointMarkerSignature(p);
-    let cached = pointMarkerCache.get(p.id);
-    if (cached && cached.signature !== signature) {
-      markersLayer.removeLayer(cached.marker);
-      if (activePointPopup?.id === p.id) {
-        map.closePopup(pointPopup);
-        activePointPopup = null;
-      }
-      pointMarkerCache.delete(p.id);
-      cached = null;
-    }
-
-    if (!cached) {
-      const latlng = [p.y, p.x];
-      const color = hashColor(p.category || "building");
-      const iconPath = p.markerIcon || categoryMeta?.[p.category]?.icon;
-      const icon = iconPath ? getLeafletIcon(iconPath) : getDotDivIcon(color);
-      const marker = L.marker(latlng, {
-        icon,
-        draggable: !!isAdmin,
-        keyboard: false
-      });
-      marker._buzPointId = p.id;
-      cached = { marker, signature, point: p };
-      marker.on("click", () => openPointPopup(marker, cached.point));
-      if (isAdmin) {
-        marker.on("contextmenu", event => openPointActionsMenu(event, cached.point));
-        marker.on("dragend", () => {
-          const point = cached.point;
-          const ll = marker.getLatLng();
-          const nextX = Number(ll.lng.toFixed(2));
-          const nextY = Number(ll.lat.toFixed(2));
-          if (nextX !== Number(point.x) || nextY !== Number(point.y)) {
-            markerMoveHistory.push({ pointId: point.id, x: Number(point.x), y: Number(point.y) });
-            if (markerMoveHistory.length > 30) markerMoveHistory.shift();
-            point.x = nextX;
-            point.y = nextY;
-            cached.signature = getPointMarkerSignature(point);
-            if (activePointPopup?.id === point.id) {
-              map.closePopup(pointPopup);
-              activePointPopup = null;
-            }
-            updateMoveUndoButton();
-          }
-          saveLocalState();
-          applyFiltersAndRender();
-        });
-      }
-      pointMarkerCache.set(p.id, cached);
-    }
-    cached.point = p;
-    if (!markersLayer.hasLayer(cached.marker)) markersLayer.addLayer(cached.marker);
-  }
-
-  if (activePointPopup && !wantedIds.has(activePointPopup.id)) {
+  if (activePointPopup && !canvasVisiblePoints.some(point => point.id === activePointPopup.id)) {
     map.closePopup(pointPopup);
     activePointPopup = null;
-  }
-  for (const marker of markersLayer.getLayers()) {
-    if (!wantedIds.has(marker._buzPointId)) markersLayer.removeLayer(marker);
-  }
-  const currentPointIds = new Set(rawPoints.map(point => point.id));
-  for (const [pointId, cached] of pointMarkerCache) {
-    if (!currentPointIds.has(pointId)) {
-      markersLayer.removeLayer(cached.marker);
-      pointMarkerCache.delete(pointId);
-    }
-  }
-  if (!mapZooming) {
-    const markerPane = map.getPane("markerPane");
-    if (markerPane) markerPane.style.visibility = "";
   }
   updateMoveUndoButton();
 }
 
-map.on("zoomstart", () => {
-  mapZooming = true;
-  const markerPane = map.getPane("markerPane");
-  if (markerPane) markerPane.style.visibility = "hidden";
+map.on("click", event => {
+  const point = findPointAtCanvasPoint(event.containerPoint);
+  if (point) openPointPopup([point.y, point.x], point);
 });
-map.on("zoomend", () => {
-  mapZooming = false;
-  scheduleMarkerRender();
-});
+map.on("zoomend resize", scheduleMarkerRender);
 map.on("moveend", scheduleMarkerRender);
 
 async function init() {
