@@ -1,4 +1,8 @@
 project_id = "mnhumbnyegthenpqkpcq"
 
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/hook_block_disposable_email"
+
 [functions.notify-registration]
 verify_jwt = false

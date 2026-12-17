@@ -2172,7 +2172,7 @@ function openAuthModal(mode = "login") {
   }
   const signup = mode === "signup";
   openModal(signup ? "Создать аккаунт" : "Войти в Путевой Атлас", `
-    <div class="helpText">${signup ? "Карту можно смотреть без аккаунта. Подтвердите почту и напишите Buzalt в Discord, чтобы владелец одобрил отправку предложений. Прямое редактирование выдаётся отдельно." : "Карта открыта для просмотра всем. Войдите, чтобы пользоваться личными пресетами; для отправки предложений нужен подтверждённый владельцем доступ."}</div>
+    <div class="helpText">${signup ? "Карту можно смотреть без аккаунта. Укажите постоянную почту: временные адреса не принимаются. Подтвердите почту и напишите Buzalt в Discord, чтобы владелец одобрил отправку предложений. Прямое редактирование выдаётся отдельно." : "Карта открыта для просмотра всем. Войдите, чтобы пользоваться личными пресетами; для отправки предложений нужен подтверждённый владельцем доступ."}</div>
     <div class="formRow"><label for="authEmail">Электронная почта</label><input class="field" id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com" /></div>
     <div class="formRow"><label for="authPassword">Пароль</label><input class="field" id="authPassword" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required placeholder="Не менее 8 символов" /></div>
     <div id="authNotice" class="helpText" role="status"></div>
@@ -2214,7 +2214,11 @@ function openAuthModal(mode = "login") {
       : await supabaseClient.auth.signInWithPassword({ email, password });
     if (submit) submit.disabled = false;
     if (result.error) {
-      if (notice) notice.textContent = result.error.message;
+      const errorText = String(result.error.message || "");
+      const temporaryEmailBlocked = /disposable|temporary email|одноразов|временн.*почт/i.test(errorText);
+      if (notice) notice.textContent = temporaryEmailBlocked
+        ? "Этот адрес относится к временным почтам. Укажите обычный адрес, к которому у вас останется доступ."
+        : errorText;
       return;
     }
     if (signup && !result.data?.session) {
