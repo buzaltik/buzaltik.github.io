@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-17-8" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-17-9" />
 </head>
 <body>
   <div class="layout">
@@ -66,6 +66,8 @@
           <button id="checkCatsBtn" class="btn btn--ghost" type="button" title="Показать все метки на карте">Все метки</button>
         </div>
 
+        <button id="helpButton" class="btn btn--ghost guideButton" type="button">Как пользоваться</button>
+
         <div class="editorAccess">
           <button id="adminToggle" class="btn btn--ghost" type="button" title="Войти или открыть редактор карты">Войти для правок</button>
         </div>
@@ -84,7 +86,7 @@
         <div id="folderHelp" class="folderHelp" hidden>Перетащите категорию на папку. Стрелки у папки меняют её порядок.</div>
       </div>
 
-      <section class="presetPanel" aria-label="Мои пресеты категорий">
+      <section id="presetPanel" class="presetPanel" aria-label="Мои пресеты категорий" hidden>
         <div class="presetPanel__head"><div><span class="presetEyebrow">ПЕРСОНАЛЬНО</span><strong>Мои пресеты</strong></div><button id="presetNewBtn" class="iconBtn presetNewBtn" type="button" title="Сохранить выбранные метки как новый пресет">+</button></div>
         <div class="presetPanel__row"><select id="presetSelect" class="presetSelect"><option value="">Выберите набор меток</option></select><button id="presetApplyBtn" class="btn" type="button" disabled>Применить</button></div>
         <div class="presetPanel__actions"><button id="presetSaveBtn" class="btn btn--ghost" type="button" disabled>Сохранить текущий набор</button><button id="presetDeleteBtn" class="iconBtn" type="button" title="Удалить выбранный пресет" disabled>⌫</button></div>
@@ -95,7 +97,7 @@
     </aside>
   </div>
 
-  <section id="authGate" class="authGate" aria-live="polite">
+  <section id="authGate" class="authGate" aria-live="polite" hidden>
     <div class="authGate__card">
       <div class="authGate__mark" aria-hidden="true">П</div>
       <div class="authGate__eyebrow">ПУТЕВОЙ АТЛАС · ДОСТУП ПО АККАУНТУ</div>
@@ -163,6 +165,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-17-12"></script>
+  <script src="./app.js?v=2026-12-17-13"></script>
 </body>
 </html>

@@ -80,6 +80,7 @@ button{color:inherit}
 .sidebarClose{width:30px;height:30px;border-radius:10px;font-size:19px}
 .controls{padding:10px 13px 12px;border-bottom:1px solid var(--line-soft)}
 .toggleBar{display:flex;gap:7px}
+.guideButton{width:100%;margin-top:8px}
 .btn{min-height:33px;padding:7px 10px;border:1px solid #3c3048;border-radius:10px;background:#1a1522;color:#d9cce9;cursor:pointer;font-size:10px;font-weight:720;transition:background .15s,border-color .15s,transform .15s}
 .btn:hover{border-color:#8255b2;background:#241a30}
 .btn:active{transform:translateY(1px)}
@@ -92,6 +93,7 @@ button{color:inherit}
 .adminBar .btn{min-width:0;padding:7px 8px}
 .folderHelp{margin-top:7px;padding:7px 9px;border-left:2px solid #7652a0;border-radius:0 7px 7px 0;background:rgba(83,53,117,.12);color:#ab9abe;font-size:9px;line-height:1.45}
 .presetPanel{display:grid;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line-soft);background:linear-gradient(145deg,rgba(49,31,69,.22),rgba(17,14,24,.12))}
+.presetPanel[hidden]{display:none!important}
 .presetPanel__head,.presetPanel__row,.presetPanel__actions{display:flex;align-items:center;gap:7px}
 .presetPanel__head{justify-content:space-between}
 .presetPanel__head>div{display:grid;gap:2px}
@@ -242,6 +244,10 @@ button{color:inherit}
 .formRow textarea{min-height:88px;resize:vertical}
 .formActions{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
 .helpText,.fileHelp{color:#a59bb2;font-size:11px;line-height:1.45}
+.usageGuide{display:grid;gap:13px}
+.usageGuide section{padding:10px 12px;border:1px solid #342a40;border-radius:12px;background:rgba(30,23,39,.48)}
+.usageGuide h3{margin:0 0 6px;color:#e5d7f4;font-size:12px}
+.usageGuide ul{display:grid;gap:5px;margin:0;padding-left:17px;color:#b9adca;font-size:10px;line-height:1.5}
 .kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;background:#251c30;border:1px solid #3b3047;padding:2px 6px;border-radius:7px;color:#d8c3f4}
 .imagePreview{display:block;max-width:130px;max-height:94px;object-fit:contain;margin-top:7px;border:1px solid #3b3047;border-radius:10px;background:#0d0b12}
 .danger{border-color:rgba(210,103,133,.48)!important;color:#e7a5b4!important}

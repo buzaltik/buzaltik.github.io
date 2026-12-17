@@ -46,6 +46,8 @@ const $presetNewBtn = document.getElementById("presetNewBtn");
 const $presetApplyBtn = document.getElementById("presetApplyBtn");
 const $presetSaveBtn = document.getElementById("presetSaveBtn");
 const $presetDeleteBtn = document.getElementById("presetDeleteBtn");
+const $presetPanel = document.getElementById("presetPanel");
+const $helpButton = document.getElementById("helpButton");
 
 $clearCatsBtn?.addEventListener("click", disableAllCategories);
 $checkCatsBtn?.addEventListener("click", enableAllCategories);
@@ -274,6 +276,7 @@ function currentEnabledCategoryIds() {
 }
 
 function applyCategoryPreset(id) {
+  if (!currentUser) return;
   const preset = categoryPresets.find(item => item.id === id);
   if (!preset) return;
   enabledCategories.clear();
@@ -290,6 +293,7 @@ function applyCategoryPreset(id) {
 $presetSelect?.addEventListener("change", renderCategoryPresets);
 $presetApplyBtn?.addEventListener("click", () => applyCategoryPreset($presetSelect?.value));
 $presetNewBtn?.addEventListener("click", () => {
+  if (!currentUser) return openAuthModal("signup");
   const name = prompt("Название пресета");
   if (!name?.trim()) return;
   const preset = { id: crypto.randomUUID(), name: name.trim(), categories: currentEnabledCategoryIds() };
@@ -300,12 +304,14 @@ $presetNewBtn?.addEventListener("click", () => {
   renderCategoryPresets();
 });
 $presetSaveBtn?.addEventListener("click", () => {
+  if (!currentUser) return openAuthModal("signup");
   const preset = categoryPresets.find(item => item.id === $presetSelect.value);
   if (!preset) return;
   preset.categories = currentEnabledCategoryIds();
   saveCategoryPresets();
 });
 $presetDeleteBtn?.addEventListener("click", () => {
+  if (!currentUser) return openAuthModal("signup");
   const id = $presetSelect?.value;
   if (!id) return;
   categoryPresets = categoryPresets.filter(preset => preset.id !== id);
@@ -864,11 +870,11 @@ async function saveCloudState() {
 }
 
 async function fetchCloudMapState() {
-  if (!supabaseClient || !mapApproved) return null;
+  if (!supabaseClient) return null;
   const { data, error } = await supabaseClient.from("map_state").select("payload").eq("id", "main").maybeSingle();
   if (error) {
-    supabaseSetupError = true;
-    console.warn("Общая карта пока не настроена в Supabase:", error.message);
+    supabaseSetupError = !!currentUser;
+    console.warn("Не удалось загрузить общую карту из Supabase:", error.message);
     return null;
   }
   supabaseSetupError = false;
@@ -1392,7 +1398,10 @@ function openMarkerMenu(event) {
     return;
   }
   const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
-  if ((!editorAuthorized || !isAdmin) && !canPropose || !$markerMenu) return;
+  if (!((editorAuthorized && isAdmin) || canPropose) || !$markerMenu) {
+    event.originalEvent?.preventDefault();
+    return;
+  }
   const eventTarget = event.originalEvent?.target;
   const hitMarker = eventTarget && markersLayer.getLayers().find(layer => layer.getElement()?.contains(eventTarget));
   if (hitMarker) {
@@ -1421,7 +1430,10 @@ function openMarkerMenu(event) {
 
 function openPointActionsMenu(event, point) {
   const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
-  if ((!editorAuthorized || !isAdmin) && !canPropose || !$markerMenu) return;
+  if (!((editorAuthorized && isAdmin) || canPropose) || !$markerMenu) {
+    event.originalEvent?.preventDefault();
+    return;
+  }
   event.originalEvent?.preventDefault();
   event.originalEvent?.stopPropagation();
   pendingPoint = null;
@@ -1695,6 +1707,39 @@ function openModal(title, html) {
   $modal.setAttribute("aria-hidden", "false");
 }
 
+function openUsageGuide() {
+  openModal("Как пользоваться картой", `
+    <div class="usageGuide">
+      <section><h3>Просмотр карты</h3><ul>
+        <li>Перетаскивайте карту мышью, приближайте и отдаляйте колёсиком.</li>
+        <li>Введите название места, ресурса или объекта в поиск.</li>
+        <li>Включайте и выключайте папки или отдельные категории слева.</li>
+        <li>Нажмите на метку, чтобы прочитать описание. Нажмите на картинку в описании, чтобы увеличить её.</li>
+      </ul></section>
+      <section><h3>Личные пресеты</h3><ul>
+        <li>Пресеты сохраняют выбранные категории, например «Ресурсы» или «Рейдеры».</li>
+        <li>Войдите в аккаунт, отметьте нужные категории и нажмите «+» у блока «Мои пресеты».</li>
+        <li>Чтобы изменить выбранный набор, выберите его, настройте категории и нажмите «Сохранить текущий набор».</li>
+      </ul></section>
+      <section><h3>Предложить новую метку</h3><ul>
+        <li>Войдите в аккаунт и дождитесь подтверждения доступа владельцем.</li>
+        <li>Нажмите ПКМ по свободному месту карты и выберите категорию.</li>
+        <li>Укажите название и описание; при необходимости приложите картинку. Нажмите «Отправить предложение».</li>
+        <li>Метка появится на общей карте после проверки и принятия владельцем.</li>
+      </ul></section>
+      <section><h3>Предложить замену или перенос</h3><ul>
+        <li>Нажмите ПКМ по существующей метке и выберите «Предложить исправление».</li>
+        <li>Измените название, описание или картинку. Для переноса нажмите «Перенести».</li>
+        <li>Перетащите серую метку на новое место. После отпускания откроется форма предложения — проверьте данные и отправьте её.</li>
+        <li>Чтобы сообщить о проблеме, выберите «Пожаловаться на метку» и опишите, что не так.</li>
+      </ul></section>
+      ${editorAuthorized ? `<section><h3>Прямое редактирование</h3><ul><li>Включите «Настроить карту», чтобы добавлять и менять метки сразу. Все изменения доступны в журнале.</li></ul></section>` : ""}
+      ${!currentUser ? `<div class="helpText">Гости могут искать и просматривать метки. Для личных пресетов и предложений войдите или создайте аккаунт.</div>` : !mapApproved ? `<div class="helpText">Аккаунт создан. Для предложений дождитесь подтверждения доступа владельцем; карту и категории можно просматривать.</div>` : ""}
+    </div>
+    <div class="formActions"><button class="btn" type="button" data-close>Понятно</button></div>
+  `);
+}
+
 function closeModal() {
   if (!$modal) return;
   proposalRenderGeneration++;
@@ -1731,6 +1776,7 @@ $imageViewer?.addEventListener("click", event => {
 
 function updateAccountUI() {
   if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
+  if ($presetPanel) $presetPanel.hidden = !currentUser;
   if ($registrationBell) $registrationBell.hidden = !(currentUser && currentRole === "owner");
   if ($proposalBell) $proposalBell.hidden = !(currentUser && currentRole === "owner");
   if (!(currentUser && currentRole === "owner")) {
@@ -1757,36 +1803,18 @@ function updateAccountUI() {
   if ($backupExportBtn) $backupExportBtn.disabled = !(editorAuthorized && isAdmin);
   if ($backupImportBtn) $backupImportBtn.disabled = !(editorAuthorized && isAdmin);
   if (supabaseSetupError) setSyncStatus("Проверьте настройку Supabase и выполните setup.sql", true);
-  else if (currentUser && !editorAuthorized) setSyncStatus("Вы вошли как зритель. Можно предлагать правки на проверку владельцу.");
-  else if (!currentUser) setSyncStatus("Просмотр открыт всем. Для правок войдите в аккаунт.");
+  else if (currentUser && !mapApproved) setSyncStatus("Вы вошли. Для отправки предложений дождитесь подтверждения владельца.");
+  else if (currentUser && !editorAuthorized) setSyncStatus("Вы вошли как игрок. Можно предлагать правки владельцу.");
+  else if (!currentUser) setSyncStatus("Гостевой просмотр. Войдите для личных пресетов и предложений.");
   else if (editorAuthorized && !cloudSaveInFlight) setSyncStatus("У вас есть доступ к общей карте");
 }
 
 function updateAuthGate() {
-  const locked = !currentUser || !mapApproved;
   if ($authGate) {
-    $authGate.hidden = !locked;
-    $authGate.setAttribute("aria-hidden", String(!locked));
+    $authGate.hidden = true;
+    $authGate.setAttribute("aria-hidden", "true");
   }
-  if ($layout) $layout.inert = locked;
-  if ($authGateSignup) $authGateSignup.hidden = !!currentUser;
-  if ($authGateLogin) {
-    $authGateLogin.hidden = !!currentUser;
-    $authGateLogin.textContent = currentUser ? "Проверить статус" : "У меня уже есть аккаунт";
-  }
-  if ($authGateLogout) $authGateLogout.hidden = !currentUser;
-  if ($authGateDiscord) $authGateDiscord.hidden = !locked;
-  if ($authGateStatus) {
-    if (!currentUser) {
-      $authGateStatus.textContent = "Создайте аккаунт, подтвердите почту и напишите Buzalt в Discord. Доступ к карте откроется после ручного одобрения.";
-    } else if (mapAccessStatus === "denied") {
-      $authGateStatus.textContent = "Доступ к карте пока не одобрен. Если это ошибка, напишите Buzalt в Discord.";
-    } else if (!currentUser.email_confirmed_at) {
-      $authGateStatus.textContent = "Подтвердите адрес почты по ссылке из письма, затем напишите Buzalt в Discord. После этого владелец сможет одобрить доступ к карте.";
-    } else {
-      $authGateStatus.textContent = "Заявка ожидает ручного подтверждения владельцем. Напишите Buzalt в Discord; после одобрения карта откроется автоматически.";
-    }
-  }
+  if ($layout) $layout.inert = false;
 }
 
 async function refreshCurrentUser(user, enterEditor = false) {
@@ -1859,7 +1887,7 @@ function openAuthModal(mode = "login") {
   }
   const signup = mode === "signup";
   openModal(signup ? "Создать аккаунт" : "Войти в Путевой Атлас", `
-    <div class="helpText">${signup ? "После подтверждения почты напишите Buzalt в Discord. Владелец вручную одобрит доступ к карте; право редактирования выдается отдельно." : "Карта открывается после подтверждения почты и ручного одобрения владельцем."}</div>
+    <div class="helpText">${signup ? "Карту можно смотреть без аккаунта. Подтвердите почту и напишите Buzalt в Discord, чтобы владелец одобрил отправку предложений. Прямое редактирование выдаётся отдельно." : "Карта открыта для просмотра всем. Войдите, чтобы пользоваться личными пресетами; для отправки предложений нужен подтверждённый владельцем доступ."}</div>
     <div class="formRow"><label for="authEmail">Электронная почта</label><input class="field" id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com" /></div>
     <div class="formRow"><label for="authPassword">Пароль</label><input class="field" id="authPassword" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required placeholder="Не менее 8 символов" /></div>
     <div id="authNotice" class="helpText" role="status"></div>
@@ -2606,7 +2634,7 @@ function openAccountModal() {
   const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Просмотр карты";
   openModal("Аккаунт", `
     <div class="accountSummary"><strong>${esc(currentUser.email || "Аккаунт")}</strong><span>${esc(roleText)}</span></div>
-    ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора.</div>` : ""}
+    ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">${mapApproved ? "Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора." : "Карта доступна для просмотра. После подтверждения доступа владельцем вы сможете отправлять предложения и жалобы на метки. Личные пресеты доступны уже сейчас."}</div>` : ""}
     ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
@@ -3026,6 +3054,7 @@ function setAdmin(on) {
 }
 
 
+$helpButton?.addEventListener("click", openUsageGuide);
 $adminToggle?.addEventListener("click", () => {
   if (!currentUser) openAuthModal("login");
   else if (!editorAuthorized) openAccountModal();
