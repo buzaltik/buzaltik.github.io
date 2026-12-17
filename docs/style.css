@@ -275,6 +275,10 @@ button{color:inherit}
 .usageGuide section{padding:10px 12px;border:1px solid #342a40;border-radius:12px;background:rgba(30,23,39,.48)}
 .usageGuide h3{margin:0 0 6px;color:#e5d7f4;font-size:12px}
 .usageGuide ul{display:grid;gap:5px;margin:0;padding-left:17px;color:#b9adca;font-size:10px;line-height:1.5}
+.usageGuide p{margin:0;color:#b9adca;font-size:10px;line-height:1.55}
+.usageGuide a{color:#d8b8ff;text-decoration:underline;text-underline-offset:2px}
+.usageGuide__upsell{border-color:#684b83!important;background:linear-gradient(135deg,rgba(84,54,112,.3),rgba(30,23,39,.72))!important}
+.usageGuide__upsell h3{color:#e8d2ff}
 .kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;background:#251c30;border:1px solid #3b3047;padding:2px 6px;border-radius:7px;color:#d8c3f4}
 .imagePreview{display:block;max-width:130px;max-height:94px;object-fit:contain;margin-top:7px;border:1px solid #3b3047;border-radius:10px;background:#0d0b12}
 .danger{border-color:rgba(210,103,133,.48)!important;color:#e7a5b4!important}
