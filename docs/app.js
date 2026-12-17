@@ -2751,16 +2751,25 @@ function openCategoryEditor(cat) {
 }
 
 function deleteCategory(cat) {
-  const ok = confirm(`Удалить категорию '${cat}'? Её точки будут перенесены в «Руины».`);
+  const pointCount = rawPoints.filter(point => point.category === cat).length;
+  const lastTwoDigits = pointCount % 100;
+  const lastDigit = pointCount % 10;
+  const pointLabel = lastTwoDigits >= 11 && lastTwoDigits <= 14 ? "меток"
+    : lastDigit === 1 ? "метку"
+      : lastDigit >= 2 && lastDigit <= 4 ? "метки" : "меток";
+  const ok = confirm(`Удалить категорию «${getCategoryTitle(cat)}» и ${pointCount} ${pointLabel}? Все метки этой категории будут удалены с карты.`);
   if (!ok) return;
 
-  for (const p of rawPoints) {
-    if (p.category === cat) p.category = "building";
-  }
+  rawPoints = rawPoints.filter(point => point.category !== cat);
   delete categoryMeta[cat];
   delete categoryFolderAssignments[cat];
   categoryOrder = categoryOrder.filter(c => c !== cat);
-  enabledCategories.add("building");
+  enabledCategories.delete(cat);
+  for (const preset of categoryPresets) {
+    preset.categories = preset.categories.filter(category => category !== cat);
+  }
+  saveCategoryPresets();
+  iconCache.clear();
   saveLocalState();
   buildCategories(rawPoints);
   applyFiltersAndRender();
