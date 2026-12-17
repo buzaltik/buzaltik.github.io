@@ -219,9 +219,6 @@ button{color:inherit}
 .popupDescriptionImage:hover{filter:brightness(1.06)}
 .popupDescriptionImage:focus-visible{outline:2px solid #c9a8ff;outline-offset:3px}
 .marker{width:14px;height:14px;border:2px solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 2px 9px rgba(0,0,0,.7)}
-.markerClusterIcon{border:0!important;background:transparent!important}
-.markerCluster__count{display:flex;width:34px;height:34px;align-items:center;justify-content:center;border:2px solid rgba(220,190,255,.9);border-radius:50%;background:rgba(30,17,43,.96);box-shadow:0 3px 14px rgba(0,0,0,.65),0 0 0 4px rgba(129,72,177,.2);color:#f5eaff;font-size:12px;font-weight:800;line-height:1;cursor:pointer}
-.markerCluster__count:hover{background:#3d2453;transform:scale(1.08)}
 .markerIconWrap{width:25px;height:25px;border:2px solid rgba(218,194,255,.95);border-radius:9px;overflow:hidden;box-shadow:0 3px 10px rgba(0,0,0,.65);background:#171421;display:flex;align-items:center;justify-content:center}
 .markerIconImg{width:100%;height:100%;object-fit:contain;image-rendering:-webkit-optimize-contrast}
 .watermark{position:absolute;z-index:600;right:61px;bottom:14px;display:flex;flex-direction:column;align-items:flex-end;gap:1px;padding:8px 11px;border:1px solid rgba(202,174,255,.13);border-radius:11px;background:rgba(12,10,16,.78);color:#81768f;backdrop-filter:blur(8px);text-decoration:none;cursor:pointer;transition:border-color .15s,background .15s}
