@@ -208,6 +208,14 @@ button{color:inherit}
 .leaflet-control-zoom a{width:35px!important;height:35px!important;line-height:35px!important;border:0!important;background:rgba(20,16,27,.95)!important;color:#d7beff!important;font-size:20px!important;font-weight:500!important}
 .leaflet-control-zoom a:hover{background:#2b2039!important;color:#fff!important}
 .leaflet-control-zoom-in{border-bottom:1px solid #392e45!important}
+.buzmapZoomMotion{overflow:hidden;border:1px solid rgba(202,174,255,.18)!important;border-radius:14px!important;background:rgba(20,16,27,.95)!important;box-shadow:0 7px 22px rgba(0,0,0,.5)!important}
+.buzmapZoomMotion__button{position:relative;width:35px;height:35px;display:grid;place-items:center;padding:0;border:0;background:transparent;color:#9b8ba9;cursor:pointer}
+.buzmapZoomMotion__button:hover{background:#2b2039;color:#fff}
+.buzmapZoomMotion__button:focus-visible{outline:2px solid #c9a8ff;outline-offset:-3px}
+.buzmapZoomMotion__button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.buzmapZoomMotion__button i{position:absolute;right:5px;bottom:5px;width:5px;height:5px;border-radius:50%;background:#796b85}
+.buzmapZoomMotion__button--active{color:#d7beff}
+.buzmapZoomMotion__button--active i{background:#bd98f1;box-shadow:0 0 7px rgba(189,152,241,.85)}
 .leaflet-popup-content-wrapper{border:1px solid #3c3049;border-radius:15px!important;background:#17131e!important;color:#f1eafb!important;box-shadow:0 14px 36px rgba(0,0,0,.58)!important}
 .leaflet-popup-content{margin:14px 16px!important;min-width:120px;max-width:min(80vw,520px);max-height:72vh;overflow:auto;font-size:13px;line-height:1.5;color:#f1eafb}
 .leaflet-popup-close-button{top:8px!important;right:9px!important;color:#aaa0b7!important;font-size:19px!important}

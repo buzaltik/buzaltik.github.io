@@ -1,6 +1,11 @@
 let IMG_W = 3734;
 let IMG_H = 5600;
 let bounds = [[0, 0], [IMG_H, IMG_W]];
+const STORAGE_MARKER_ZOOM_ANIMATION = "buzmap_marker_zoom_animation_v1";
+let markerZoomAnimationEnabled = true;
+try {
+  markerZoomAnimationEnabled = localStorage.getItem(STORAGE_MARKER_ZOOM_ANIMATION) !== "0";
+} catch {}
 
 const map = L.map("map", {
   crs: L.CRS.Simple,
@@ -9,9 +14,57 @@ const map = L.map("map", {
   zoomControl: false,
   attributionControl: false,
   preferCanvas: true,
-  markerZoomAnimation: true
+  markerZoomAnimation: markerZoomAnimationEnabled
 });
 L.control.zoom({ position: "bottomright" }).addTo(map);
+
+let $markerAnimationToggle = null;
+
+function updateMarkerAnimationToggle() {
+  if (!$markerAnimationToggle) return;
+  const state = markerZoomAnimationEnabled ? "включена" : "выключена";
+  $markerAnimationToggle.setAttribute("aria-pressed", String(markerZoomAnimationEnabled));
+  $markerAnimationToggle.setAttribute("aria-label", `Анимация иконок при зуме ${state}. Нажмите, чтобы ${markerZoomAnimationEnabled ? "выключить" : "включить"}.`);
+  $markerAnimationToggle.title = `Анимация иконок при увеличении и уменьшении: ${state}.`;
+  $markerAnimationToggle.classList.toggle("buzmapZoomMotion__button--active", markerZoomAnimationEnabled);
+}
+
+function setMarkerZoomAnimation(enabled) {
+  markerZoomAnimationEnabled = !!enabled;
+  map.options.markerZoomAnimation = markerZoomAnimationEnabled;
+  const markerPane = map.getPane("markerPane");
+  if (markerPane) {
+    L.DomUtil.removeClass(markerPane, "leaflet-zoom-hide");
+    if (!markerZoomAnimationEnabled) L.DomUtil.addClass(markerPane, "leaflet-zoom-hide");
+  }
+  L.DomUtil.removeClass(pointCanvas, "leaflet-zoom-animated");
+  L.DomUtil.removeClass(pointCanvas, "leaflet-zoom-hide");
+  L.DomUtil.addClass(pointCanvas, markerZoomAnimationEnabled ? "leaflet-zoom-animated" : "leaflet-zoom-hide");
+  const proposalMarkerIcon = proposalMoveMarker?.getElement();
+  if (proposalMarkerIcon) {
+    L.DomUtil.removeClass(proposalMarkerIcon, "leaflet-zoom-animated");
+    L.DomUtil.removeClass(proposalMarkerIcon, "leaflet-zoom-hide");
+    L.DomUtil.addClass(proposalMarkerIcon, markerZoomAnimationEnabled ? "leaflet-zoom-animated" : "leaflet-zoom-hide");
+  }
+  try {
+    localStorage.setItem(STORAGE_MARKER_ZOOM_ANIMATION, markerZoomAnimationEnabled ? "1" : "0");
+  } catch {}
+  updateMarkerAnimationToggle();
+}
+
+const markerZoomMotionControl = L.control({ position: "bottomright" });
+markerZoomMotionControl.onAdd = () => {
+  const container = L.DomUtil.create("div", "buzmapZoomMotion leaflet-bar");
+  $markerAnimationToggle = L.DomUtil.create("button", "buzmapZoomMotion__button", container);
+  $markerAnimationToggle.type = "button";
+  $markerAnimationToggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18m-4-3 4 3 4-3M17 21V3m-4 3 4-3 4 3"/></svg><i></i>`;
+  $markerAnimationToggle.addEventListener("click", () => setMarkerZoomAnimation(!markerZoomAnimationEnabled));
+  L.DomEvent.disableClickPropagation(container);
+  L.DomEvent.disableScrollPropagation(container);
+  updateMarkerAnimationToggle();
+  return container;
+};
+markerZoomMotionControl.addTo(map);
 
 
 map.getContainer().style.background = "#0b0e16";
@@ -1367,6 +1420,7 @@ function getDotDivIcon(color) {
 
 const pointCanvas = L.DomUtil.create("canvas", "buzmapPointCanvas", map.getPane("markerPane"));
 pointCanvas.setAttribute("aria-hidden", "true");
+L.DomUtil.addClass(pointCanvas, markerZoomAnimationEnabled ? "leaflet-zoom-animated" : "leaflet-zoom-hide");
 Object.assign(pointCanvas.style, {
   position: "absolute",
   left: "0",
@@ -1382,6 +1436,14 @@ let pointCanvasDrawFrame = 0;
 let pointCanvasDrag = null;
 let suppressPointCanvasClick = false;
 let activePointPopup = null;
+
+map.on("zoomanim", event => {
+  if (!markerZoomAnimationEnabled) return;
+  const viewportTopLeft = map.containerPointToLatLng([0, 0]);
+  const position = map._latLngToNewLayerPoint(viewportTopLeft, event.zoom, event.center);
+  L.DomUtil.setTransform(pointCanvas, position, map.getZoomScale(event.zoom));
+});
+
 const pointPopup = L.popup({
   maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
   minWidth: 140,
