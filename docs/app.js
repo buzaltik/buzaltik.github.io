@@ -4048,7 +4048,7 @@ function createPointAt(x, y, category = "building") {
 
 function setAdmin(on) {
   if (on && !editorAuthorized) return;
-  if (!on && zoneDrawMode) stopZoneDrawing();
+  if (!on && (zoneDrawMode || zoneEditingId)) stopZoneDrawing();
   isAdmin = !!on;
   updateAccountUI();
   saveLocalState();
