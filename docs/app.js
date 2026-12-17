@@ -1929,11 +1929,12 @@ function openAccountModal() {
   openModal("Аккаунт", `
     <div class="accountSummary"><strong>${esc(currentUser.email || "Аккаунт")}</strong><span>${esc(roleText)}</span></div>
     ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">Для изменений попросите владельца добавить эту почту в список редакторов.</div>` : ""}
-    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button></div>` : ""}
+    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
     ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
-  document.getElementById("registrationApprovalBtn")?.addEventListener("click", () => { void openEditorAccessModal(); });
+  document.getElementById("registrationApprovalBtn")?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
+  document.getElementById("registeredAccountsBtn")?.addEventListener("click", () => { void openEditorAccessModal("accounts"); });
   document.getElementById("openChangeJournalBtn")?.addEventListener("click", openChangeJournalPanel);
   document.getElementById("authRefreshRole")?.addEventListener("click", async () => {
     await refreshCurrentUser(currentUser, false);
@@ -1946,13 +1947,15 @@ function openAccountModal() {
   });
 }
 
-async function openEditorAccessModal() {
+async function openEditorAccessModal(view = "registrations") {
   if (currentRole !== "owner") return;
   const { data, error } = await supabaseClient.rpc("list_registered_map_users");
   const entries = Array.isArray(data) ? data : [];
   void refreshPendingRegistrationCount();
   const editorAlreadyAssigned = entries.some(entry => entry.role === "editor");
-  const registeredUsers = entries.map(entry => {
+  const pendingEntries = entries.filter(entry => entry.role !== "owner" && (entry.access_status || "pending") === "pending");
+  const visibleEntries = view === "registrations" ? pendingEntries : entries.filter(entry => entry.role !== "owner");
+  const registeredUsers = visibleEntries.map(entry => {
     const confirmed = !!entry.email_confirmed_at;
     const accessStatus = entry.access_status || (entry.role === "owner" ? "approved" : "pending");
     const date = entry.created_at ? new Date(entry.created_at) : null;
@@ -1963,8 +1966,10 @@ async function openEditorAccessModal() {
     const accessLabel = accessStatus === "approved" ? "Доступ к карте подтверждён"
       : accessStatus === "denied" ? "Доступ отклонён" : "Ожидает одобрения";
     let action = "";
-    if (entry.role !== "owner" && accessStatus !== "approved") {
-      action = `<button class="btn" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="approved" ${!confirmed ? "disabled" : ""}>Одобрить доступ</button>${accessStatus === "pending" ? `<button class="btn btn--ghost" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Отклонить</button>` : ""}`;
+    if (view === "registrations") {
+      action = `<button class="btn" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="approved" ${!confirmed ? "disabled" : ""}>Одобрить доступ</button><button class="btn btn--ghost" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Отклонить</button>`;
+    } else if (accessStatus !== "approved") {
+      action = `<button class="btn" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="approved" ${!confirmed ? "disabled" : ""}>Одобрить доступ</button>`;
     } else if (entry.role === "editor") {
       action = `<button class="btn btn--ghost" type="button" data-revoke-email="${esc(entry.email || "")}">Отозвать право редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
     } else if (entry.role !== "owner") {
@@ -1972,10 +1977,15 @@ async function openEditorAccessModal() {
     }
     return `<div class="accessRow"><div><strong>${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
   }).join("");
-  openModal("Подтверждение регистрации", `
-    <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : `Зарегистрировано аккаунтов: ${entries.length}. Сначала одобрите доступ к карте после подтверждения почты. Право редактирования выдается отдельно; одновременно оно есть у владельца и одного редактора.`}</div>
+  const modalTitle = view === "registrations" ? "Подтверждение регистрации" : "Зарегистрированные аккаунты";
+  const modalHelp = view === "registrations"
+    ? `Ожидают подтверждения: ${pendingEntries.length}. Одобрение откроет пользователю просмотр карты; право редактирования выдаётся отдельно.`
+    : `Аккаунтов: ${entries.length}. Здесь можно выдать или отозвать право редактора. Редактор только один одновременно.`;
+  const emptyMessage = view === "registrations" ? "Новых регистраций, ожидающих подтверждения, нет." : "Зарегистрированных аккаунтов пока нет.";
+  openModal(modalTitle, `
+    <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : modalHelp}</div>
     ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните исправленное SQL-обновление из <code>supabase/migrations/20261217_registration_notifications.sql</code>.</div>` : ""}
-    <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">Пока никто не зарегистрировался.</div>` : "")}</div>
+    <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">${emptyMessage}</div>` : "")}</div>
     <div id="editorAccessNotice" class="helpText" role="status"></div>
     <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
   `);
@@ -1986,7 +1996,7 @@ async function openEditorAccessModal() {
       const { error: grantError } = await supabaseClient.rpc("grant_map_editor", { p_email: email });
       const notice = document.getElementById("editorAccessNotice");
       if (notice) notice.textContent = grantError ? grantError.message : `Право редактора выдано: ${email}`;
-      if (!grantError) setTimeout(() => { void openEditorAccessModal(); }, 500);
+      if (!grantError) setTimeout(() => { void openEditorAccessModal(view); }, 500);
     });
   });
   $modalBody?.querySelectorAll("button[data-access-email]").forEach(button => {
@@ -2003,7 +2013,7 @@ async function openEditorAccessModal() {
         p_status: status
       });
       if (accessError) alert(`Не удалось изменить доступ: ${accessError.message}`);
-      else void openEditorAccessModal();
+      else void openEditorAccessModal(view);
     });
   });
   $modalBody?.querySelectorAll("button[data-revoke-email]").forEach(button => {
@@ -2012,7 +2022,7 @@ async function openEditorAccessModal() {
       if (!confirm(`Отозвать право редактора у ${email}?`)) return;
       const { error: revokeError } = await supabaseClient.rpc("revoke_map_editor", { p_email: email });
       if (revokeError) alert(`Не удалось отозвать доступ: ${revokeError.message}`);
-      else void openEditorAccessModal();
+      else void openEditorAccessModal(view);
     });
   });
 }
@@ -2315,7 +2325,7 @@ $adminToggle?.addEventListener("click", () => {
   else setAdmin(!isAdmin);
 });
 $authButton?.addEventListener("click", openAccountModal);
-$registrationBell?.addEventListener("click", () => { void openEditorAccessModal(); });
+$registrationBell?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
 $changeJournalTopBtn?.addEventListener("click", toggleChangeJournalPanel);
 $changeJournalClose?.addEventListener("click", closeChangeJournalPanel);
 $authGateSignup?.addEventListener("click", () => openAuthModal("signup"));
