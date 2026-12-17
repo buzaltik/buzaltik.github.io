@@ -16,6 +16,7 @@
       <div id="map"></div>
       <a class="watermark" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль Buzalt в Discord"><span>an independent field guide</span><b>powered by Buzalt</b></a>
       <button id="undoMoveBtn" class="undoMove" type="button" hidden title="Отменить последнее перемещение метки"><span aria-hidden="true">↶</span>Отменить перемещение</button>
+      <div id="zoneDrawToolbar" class="zoneDrawToolbar" hidden><span>Отмечайте вершины границы зоны</span><button id="finishZoneDrawBtn" class="btn" type="button">Завершить</button><button id="cancelZoneDrawBtn" class="btn btn--ghost" type="button">Отмена</button></div>
     </main>
 
     <header class="topbar">
@@ -79,6 +80,7 @@
           <button id="addCategoryBtn" class="btn" type="button" title="Создать новую категорию">+ Категория</button>
           <button id="addFolderBtn" class="btn" type="button" title="Создать папку категорий">+ Создать папку</button>
           <button id="bulkRenamePointsBtn" class="btn" type="button" title="Изменить название сразу у всех точек с одинаковым названием">Переименовать точки</button>
+          <button id="zonesManagerBtn" class="btn" type="button" hidden title="Создание и управление зонами карты">Зоны</button>
           <button id="uploadMapBtn" class="btn" type="button" title="Загрузить своё изображение карты">Фон карты</button>
           <button id="exportBtn" class="btn" type="button" title="Скачать данные точек в JSON">Экспорт</button>
           <button id="backupExportBtn" class="btn" type="button" title="Скачать файл map-data.json с точками и картинками для публикации">Файл для сайта</button>
