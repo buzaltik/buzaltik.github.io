@@ -105,6 +105,8 @@ const STORAGE_CAT_ASSIGNMENTS = "buzmap_category_folder_assignments_v1";
 const STORAGE_CAT_FOLDERS_COLLAPSED = "buzmap_category_folders_collapsed_v1";
 const STORAGE_PRESETS = "buzmap_category_presets_v1";
 const STORAGE_CHANGE_LOG = "buzmap_change_log_v1";
+const STORAGE_PENDING_CATEGORY_CONFIG = "buzmap_pending_category_config_v1";
+const STORAGE_LOCAL_CATEGORY_RECOVERY = "buzmap_local_category_recovery_v1";
 
 const ASSET_VERSION = "2026-12-16-14";
 const POINTS_URL = `points.json?v=${ASSET_VERSION}`;
@@ -674,6 +676,7 @@ function saveLocalState({ recordChanges = true } = {}) {
   localStorage.setItem(STORAGE_CAT_FOLDERS_COLLAPSED, JSON.stringify([...collapsedCategoryFolders]));
   localStorage.setItem(STORAGE_POINTS, JSON.stringify(rawPoints));
   localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
+  persistPendingCategoryConfig();
   scheduleCloudSave();
 }
 
@@ -695,6 +698,77 @@ function currentMapPayload() {
     mapBackground: assetCache.has("mapBackground") ? "mapBackground" : null,
     changeLog
   };
+}
+
+function persistPendingCategoryConfig() {
+  localStorage.setItem(STORAGE_PENDING_CATEGORY_CONFIG, JSON.stringify({
+    id: crypto.randomUUID(),
+    categoryOrder,
+    categoryMeta,
+    categoryFolders,
+    categoryFolderAssignments
+  }));
+}
+
+function readPendingCategoryConfig() {
+  const pending = safeJsonParse(localStorage.getItem(STORAGE_PENDING_CATEGORY_CONFIG) || "null", null);
+  if (!pending || typeof pending.id !== "string") return null;
+  if (!Array.isArray(pending.categoryOrder) || !pending.categoryMeta || typeof pending.categoryMeta !== "object"
+    || !Array.isArray(pending.categoryFolders) || !pending.categoryFolderAssignments
+    || typeof pending.categoryFolderAssignments !== "object") return null;
+  return pending;
+}
+
+function applyPendingCategoryConfig(pending) {
+  if (!pending) return;
+  categoryOrder = pending.categoryOrder.filter(category => typeof category === "string" && category !== "other");
+  categoryMeta = { ...pending.categoryMeta };
+  delete categoryMeta.other;
+  categoryFolders = pending.categoryFolders.filter(folder => folder && typeof folder.id === "string" && typeof folder.name === "string");
+  categoryFolderAssignments = { ...pending.categoryFolderAssignments };
+}
+
+function captureLegacyLocalCategoryConfig() {
+  const localMeta = safeJsonParse(localStorage.getItem(STORAGE_CAT_META) || "{}", {});
+  const localFolders = safeJsonParse(localStorage.getItem(STORAGE_CAT_FOLDERS) || "[]", []);
+  const localAssignments = safeJsonParse(localStorage.getItem(STORAGE_CAT_ASSIGNMENTS) || "{}", {});
+  return {
+    hasLocalMeta: localStorage.getItem(STORAGE_CAT_META) !== null,
+    meta: localMeta && typeof localMeta === "object" && !Array.isArray(localMeta) ? localMeta : {},
+    folders: Array.isArray(localFolders) ? localFolders : [],
+    assignments: localAssignments && typeof localAssignments === "object" && !Array.isArray(localAssignments) ? localAssignments : {}
+  };
+}
+
+function restoreLegacyLocalCategoryConfig(localConfig) {
+  if (!localConfig) return false;
+  let restored = false;
+
+  // Recover category artwork uploaded by an earlier version if the cloud save did not finish.
+  if (localConfig.hasLocalMeta) {
+    for (const [category, localMeta] of Object.entries(localConfig.meta)) {
+      const localIcon = localMeta?.icon;
+      if (typeof localIcon !== "string" || !localIcon.startsWith("custom-icon:") || !assetCache.has(localIcon)) continue;
+      if (categoryMeta?.[category]?.icon === localIcon) continue;
+      categoryMeta[category] = { ...(categoryMeta[category] || {}), ...(localMeta || {}), icon: localIcon };
+      restored = true;
+    }
+  }
+
+  const existingFolderIds = new Set(categoryFolders.map(folder => folder.id));
+  const localOnlyFolders = localConfig.folders.filter(folder => folder && typeof folder.id === "string"
+    && typeof folder.name === "string" && !existingFolderIds.has(folder.id));
+  if (localOnlyFolders.length) {
+    categoryFolders = [...categoryFolders, ...localOnlyFolders];
+    const restoredFolderIds = new Set(localOnlyFolders.map(folder => folder.id));
+    for (const [category, folderId] of Object.entries(localConfig.assignments)) {
+      if (restoredFolderIds.has(folderId)) categoryFolderAssignments[category] = folderId;
+    }
+    restored = true;
+  }
+
+  if (restored) persistPendingCategoryConfig();
+  return restored;
 }
 
 function cloudAssetPath(key) {
@@ -764,13 +838,18 @@ async function saveCloudState() {
   try {
     setSyncStatus("Сохраняю общую карту…");
     await uploadPendingAssets();
+    const payload = currentMapPayload();
+    const pendingConfigId = readPendingCategoryConfig()?.id || null;
     const { error } = await supabaseClient.from("map_state").upsert({
       id: "main",
-      payload: currentMapPayload(),
+      payload,
       updated_at: new Date().toISOString(),
       updated_by: currentUser.id
     }, { onConflict: "id" });
     if (error) throw error;
+    if (pendingConfigId && readPendingCategoryConfig()?.id === pendingConfigId) {
+      localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
+    }
     setSyncStatus("Общая карта сохранена");
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
@@ -931,12 +1010,21 @@ async function loadApprovedMapState() {
   try {
     const payload = await fetchCloudMapState();
     if (payload) {
+      const pendingConfig = readPendingCategoryConfig();
+      const needsLegacyRecovery = !pendingConfig && localStorage.getItem(STORAGE_LOCAL_CATEGORY_RECOVERY) !== "1";
+      const legacyLocalConfig = needsLegacyRecovery ? captureLegacyLocalCategoryConfig() : null;
       applyCloudMapPayload(payload);
-      await hydrateCloudAssets(payload);
+      const recoveredLegacyConfig = pendingConfig ? false : restoreLegacyLocalCategoryConfig(legacyLocalConfig);
+      if (pendingConfig) applyPendingCategoryConfig(pendingConfig);
+      localStorage.setItem(STORAGE_LOCAL_CATEGORY_RECOVERY, "1");
+      await hydrateCloudAssets(currentMapPayload());
       localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
       buildCategories(rawPoints);
       applyFiltersAndRender();
-      setSyncStatus("Общая карта загружена");
+      if (editorAuthorized && (pendingConfig || recoveredLegacyConfig)) await saveCloudState();
+      else setSyncStatus("Общая карта загружена");
+    } else if (editorAuthorized && readPendingCategoryConfig()) {
+      await saveCloudState();
     }
   } catch (error) {
     console.warn("Не удалось загрузить общую карту:", error);
@@ -972,6 +1060,7 @@ async function hydrateCloudAssets(payload) {
     if (typeof point?.descriptionImage === "string" && cloudAssetPath(point.descriptionImage)) refs.add(point.descriptionImage);
   }
   for (const key of refs) {
+    if (String(assetCache.get(key) || "").startsWith("data:")) continue;
     const path = cloudAssetPath(key);
     const { data } = supabaseClient.storage.from(ASSET_BUCKET).getPublicUrl(path);
     if (data?.publicUrl) assetCache.set(key, data.publicUrl);
@@ -990,6 +1079,8 @@ function clearLocalState() {
   localStorage.removeItem(STORAGE_CAT_FOLDERS);
   localStorage.removeItem(STORAGE_CAT_ASSIGNMENTS);
   localStorage.removeItem(STORAGE_CAT_FOLDERS_COLLAPSED);
+  localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
+  localStorage.removeItem(STORAGE_LOCAL_CATEGORY_RECOVERY);
 }
 
 let rawPoints = [];
@@ -1488,6 +1579,10 @@ function applyFiltersAndRender() {
 async function init() {
   await initializeAuth();
   await loadRemoteCategoryConfig();
+  let pendingCategoryConfig = null;
+  let legacyLocalCategoryConfig = null;
+  let needsLegacyCategoryRecovery = false;
+  let recoveredLegacyCategoryConfig = false;
   if ((!categoryMeta || !Object.keys(categoryMeta).length) && window.AD_MAP_DATA?.categoryMeta) {
     categoryMeta = window.AD_MAP_DATA.categoryMeta;
   }
@@ -1544,6 +1639,9 @@ async function init() {
     }
     const localAssets = await readAllAssets();
     for (const asset of localAssets) assetCache.set(asset.key, asset.value);
+    pendingCategoryConfig = readPendingCategoryConfig();
+    needsLegacyCategoryRecovery = !pendingCategoryConfig && localStorage.getItem(STORAGE_LOCAL_CATEGORY_RECOVERY) !== "1";
+    legacyLocalCategoryConfig = needsLegacyCategoryRecovery ? captureLegacyLocalCategoryConfig() : null;
     const savedMap = assetCache.get("mapBackground");
     if (savedMap) {
       const { width, height } = await getImageSize(savedMap);
@@ -1561,7 +1659,12 @@ async function init() {
     cloudPayload = await fetchCloudMapState();
     if (cloudPayload) {
       applyCloudMapPayload(cloudPayload);
-      await hydrateCloudAssets(cloudPayload);
+      recoveredLegacyCategoryConfig = pendingCategoryConfig
+        ? false
+        : restoreLegacyLocalCategoryConfig(legacyLocalCategoryConfig);
+      if (pendingCategoryConfig) applyPendingCategoryConfig(pendingCategoryConfig);
+      localStorage.setItem(STORAGE_LOCAL_CATEGORY_RECOVERY, "1");
+      await hydrateCloudAssets(currentMapPayload());
       setSyncStatus("Общая карта загружена");
     }
   } catch (error) {
@@ -1575,7 +1678,7 @@ async function init() {
   updateAccountUI();
   buildCategories(rawPoints);
   applyFiltersAndRender();
-  if (editorAuthorized && !cloudPayload) await saveCloudState();
+  if (editorAuthorized && (!cloudPayload || pendingCategoryConfig || recoveredLegacyCategoryConfig)) await saveCloudState();
 }
 
 $search?.addEventListener("input", (e) => {
