@@ -2156,7 +2156,7 @@ async function renderProposalModal(view) {
   const { data, error } = await supabaseClient.rpc("list_map_proposals", { p_pending_only: false });
   if (generation !== proposalRenderGeneration) return;
   if (error) {
-    $modalBody.innerHTML = `<div class="helpText">Не удалось загрузить предложения.</div><div class="helpText hint--error">${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261217_registration_notifications.sql</code>.</div>`;
+    $modalBody.innerHTML = `<div class="helpText">Не удалось загрузить предложения.</div><div class="helpText hint--error">${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261218_map_proposals.sql</code>.</div>`;
     return;
   }
   const proposals = Array.isArray(data) ? data : [];
