@@ -599,7 +599,7 @@ function createPointChange(beforeEntry, afterEntry) {
   const positionOnly = fields.length > 0 && fields.every(key => key === "x" || key === "y");
   const type = !before ? "add" : !after ? "delete" : positionOnly ? "move" : "edit";
   const title = point?.name || getCategoryTitle(point?.category) || point?.category || "метка";
-  const fieldLabels = { name: "название", desc: "описание", category: "категория", descriptionImage: "картинка", x: "координата X", y: "координата Y" };
+  const fieldLabels = { name: "название", desc: "описание", category: "категория", descriptionImage: "картинка описания", markerIcon: "индивидуальная иконка", x: "координата X", y: "координата Y" };
   const shortValue = value => {
     const text = String(value || "").trim();
     if (!text) return "пусто";
@@ -623,6 +623,7 @@ function createPointChange(beforeEntry, afterEntry) {
       if (key === "desc") return `Описание: ${shortValue(before.desc)} → ${shortValue(after.desc)}`;
       if (key === "category") return `Категория: ${getCategoryTitle(before.category) || before.category} → ${getCategoryTitle(after.category) || after.category}`;
       if (key === "descriptionImage") return `Картинка: ${!before.descriptionImage ? "добавлена" : !after.descriptionImage ? "удалена" : "заменена"}`;
+      if (key === "markerIcon") return `Индивидуальная иконка: ${!before.markerIcon ? "добавлена" : !after.markerIcon ? "удалена, используется иконка категории" : "заменена"}`;
       return fieldLabels[key] || key;
     }).join(" · ");
   }
@@ -802,6 +803,7 @@ async function uploadPendingAssets() {
   }
   for (const point of payload.points || []) {
     if (typeof point?.descriptionImage === "string" && cloudAssetPath(point.descriptionImage)) referenced.add(point.descriptionImage);
+    if (typeof point?.markerIcon === "string" && cloudAssetPath(point.markerIcon)) referenced.add(point.markerIcon);
   }
   for (const key of referenced) {
     if (String(assetCache.get(key) || "").startsWith("data:")) dirtyAssetKeys.add(key);
@@ -1064,6 +1066,7 @@ async function hydrateCloudAssets(payload) {
   }
   for (const point of payload.points || []) {
     if (typeof point?.descriptionImage === "string" && cloudAssetPath(point.descriptionImage)) refs.add(point.descriptionImage);
+    if (typeof point?.markerIcon === "string" && cloudAssetPath(point.markerIcon)) refs.add(point.markerIcon);
   }
   for (const key of refs) {
     if (String(assetCache.get(key) || "").startsWith("data:")) continue;
@@ -1159,6 +1162,7 @@ function preparePoints(points) {
       desc: p.desc ?? "",
       category: !p.category || p.category === "other" ? "building" : p.category,
       descriptionImage: p.descriptionImage ?? null,
+      markerIcon: p.markerIcon ?? null,
       x: Number(p.x),
       y: Number(p.y)
     });
@@ -1511,7 +1515,7 @@ function applyFiltersAndRender() {
   for (const p of visiblePoints) {
     const latlng = [p.y, p.x];
     const color = hashColor(p.category || "building");
-    const iconPath = categoryMeta?.[p.category]?.icon;
+    const iconPath = p.markerIcon || categoryMeta?.[p.category]?.icon;
     const icon = iconPath ? getLeafletIcon(iconPath) : getDotDivIcon(color);
 
     const m = L.marker(latlng, {
@@ -1733,7 +1737,7 @@ function openUsageGuide() {
         <li>Перетащите серую метку на новое место. После отпускания откроется форма предложения — проверьте данные и отправьте её.</li>
         <li>Чтобы сообщить о проблеме, выберите «Пожаловаться на метку» и опишите, что не так.</li>
       </ul></section>
-      ${editorAuthorized ? `<section><h3>Прямое редактирование</h3><ul><li>Включите «Настроить карту», чтобы добавлять и менять метки сразу. Все изменения доступны в журнале.</li></ul></section>` : ""}
+      ${editorAuthorized ? `<section><h3>Прямое редактирование</h3><ul><li>Включите «Настроить карту», чтобы добавлять и менять метки сразу. В редакторе точки можно загрузить отдельную иконку, не связанную с категорией.</li><li>Все изменения доступны в журнале.</li></ul></section>` : ""}
       ${!currentUser ? `<div class="helpText">Гости могут искать и просматривать метки. Для личных пресетов и предложений войдите или создайте аккаунт.</div>` : !mapApproved ? `<div class="helpText">Аккаунт создан. Для предложений дождитесь подтверждения доступа владельцем; карту и категории можно просматривать.</div>` : ""}
     </div>
     <div class="formActions"><button class="btn" type="button" data-close>Понятно</button></div>
@@ -2378,7 +2382,7 @@ function addProposalPreviewMarker(stage, point, center, scale, label, grayscale 
   marker.style.top = `${center.y + (Number(point.y) - center.worldY) * scale}px`;
   marker.title = label;
 
-  const iconPath = categoryMeta?.[point.category]?.icon || "";
+  const iconPath = point.markerIcon || categoryMeta?.[point.category]?.icon || "";
   const iconUrl = iconPath ? (assetCache.get(iconPath) || iconPath) : "";
   if (iconUrl) {
     const icon = document.createElement("img");
@@ -2401,12 +2405,13 @@ function mountProposalMapPreview(container, proposal, point) {
   const stage = container.querySelector(".proposalMapPreview__stage");
   if (!stage) return;
   const before = proposal.kind === "edit" && point
-    ? { x: Number(point.x), y: Number(point.y), category: point.category }
+    ? { x: Number(point.x), y: Number(point.y), category: point.category, markerIcon: point.markerIcon || null }
     : null;
   const after = {
     x: Number(proposal.x),
     y: Number(proposal.y),
-    category: proposal.category || point?.category || "building"
+    category: proposal.category || point?.category || "building",
+    markerIcon: point?.markerIcon || null
   };
   const width = Math.max(220, stage.clientWidth || 320);
   const height = Math.max(130, stage.clientHeight || 156);
@@ -2957,6 +2962,7 @@ function openPointEditor(pointId) {
   ])].filter(Boolean).sort();
   const catOptions = cats.map(c => `<option value="${esc(c)}" ${c === p.category ? "selected" : ""}>${esc(getCategoryTitle(c))}</option>`).join("");
   const currentDescriptionImage = p.descriptionImage || "";
+  const currentMarkerIcon = p.markerIcon || "";
 
   openModal("Точка", `
     <div class="formRow">
@@ -2979,6 +2985,13 @@ function openPointEditor(pointId) {
       <select class="field" id="pCategory">${catOptions}</select>
       <div class="helpText">Нужна новая метка? Нажми <b>+ Метка</b> сверху или просто введи новый id в JSON после экспорта.</div>
     </div>
+    <div class="formRow">
+      <label>Индивидуальная иконка на карте</label>
+      <input class="field" id="pMarkerIconFile" type="file" accept="image/*" />
+      <div class="fileHelp" id="pMarkerIconStatus">${currentMarkerIcon ? "Для этой метки выбрана отдельная иконка. Можно заменить её или вернуть иконку категории." : `Используется иконка категории «${esc(getCategoryTitle(p.category))}». Загрузите отдельную картинку, если для этой метки нужна своя.`}</div>
+      ${currentMarkerIcon ? `<img id="pMarkerIconPreview" class="imagePreview" src="${esc(assetCache.get(currentMarkerIcon) || currentMarkerIcon)}" alt="Индивидуальная иконка метки" />` : ""}
+      <button class="btn btn--ghost" type="button" id="pMarkerIconClearBtn">Использовать иконку категории</button>
+    </div>
     <div class="formActions">
       <button class="btn" type="button" id="pSaveBtn">Сохранить</button>
       <button class="btn btn--ghost" type="button" data-close>Отмена</button>
@@ -2987,6 +3000,7 @@ function openPointEditor(pointId) {
   `);
 
   let selectedDescriptionImage = currentDescriptionImage;
+  let selectedMarkerIcon = currentMarkerIcon;
   document.getElementById("pDescriptionImageFile")?.addEventListener("change", async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -3004,11 +3018,39 @@ function openPointEditor(pointId) {
     document.getElementById("pDescriptionImageStatus").textContent = "У этой точки не будет картинки описания.";
   });
 
+  document.getElementById("pMarkerIconFile")?.addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const key = `custom-icon:${crypto.randomUUID()}`;
+      await saveAsset(key, await readImageFile(file));
+      selectedMarkerIcon = key;
+      document.getElementById("pMarkerIconStatus").textContent = `Выбрана отдельная иконка: ${file.name}`;
+      let preview = document.getElementById("pMarkerIconPreview");
+      if (!preview) {
+        preview = document.createElement("img");
+        preview.id = "pMarkerIconPreview";
+        preview.className = "imagePreview";
+        preview.alt = "Индивидуальная иконка метки";
+        document.getElementById("pMarkerIconClearBtn")?.before(preview);
+      }
+      preview.src = assetCache.get(key);
+    } catch (error) {
+      alert(`Не удалось сохранить иконку метки: ${error.message}`);
+    }
+  });
+  document.getElementById("pMarkerIconClearBtn")?.addEventListener("click", () => {
+    selectedMarkerIcon = "";
+    document.getElementById("pMarkerIconStatus").textContent = `Будет использоваться иконка категории «${getCategoryTitle(p.category)}».`;
+    document.getElementById("pMarkerIconPreview")?.remove();
+  });
+
   document.getElementById("pSaveBtn")?.addEventListener("click", () => {
     p.name = String(document.getElementById("pName")?.value || "").trim();
     p.desc = String(document.getElementById("pDesc")?.value || "").trim();
     p.category = String(document.getElementById("pCategory")?.value || "building").trim() || "building";
     p.descriptionImage = selectedDescriptionImage || null;
+    p.markerIcon = selectedMarkerIcon || null;
     enabledCategories.add(p.category);
     saveLocalState();
     buildCategories(rawPoints);
@@ -3033,6 +3075,7 @@ function createPointAt(x, y, category = "building") {
     desc: "",
     category,
     descriptionImage: null,
+    markerIcon: null,
     x: Number(x.toFixed(2)),
     y: Number(y.toFixed(2))
   };
