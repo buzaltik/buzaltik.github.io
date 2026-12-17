@@ -535,7 +535,6 @@
     "name": "Хабы",
     "desc": "",
     "category": "hubs",
-    "icon": "icons/hub_monkey.png",
     "x": 2137.38,
     "y": 1088.38
   },
@@ -940,7 +939,6 @@
     "name": "Аномалия",
     "desc": "Омут (затягивает)",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/omut.png",
     "x": 1834,
     "y": 3201
   },
@@ -1723,7 +1721,6 @@
     "name": "Уголь",
     "desc": "",
     "category": "coal",
-    "icon": "icons/coal(1).png",
     "x": 1748.99,
     "y": 2701.77
   },
@@ -1732,7 +1729,6 @@
     "name": "Уголь",
     "desc": "",
     "category": "coal",
-    "icon": "icons/coal(1).png",
     "x": 2809.5,
     "y": 1962
   },
@@ -1741,7 +1737,6 @@
     "name": "Уголь",
     "desc": "",
     "category": "coal",
-    "icon": "icons/coal(1).png",
     "x": 1164.63,
     "y": 3815.5
   },
@@ -2263,7 +2258,6 @@
     "name": "Уголь",
     "desc": "",
     "category": "coal",
-    "icon": "icons/coal(1).png",
     "x": 2370,
     "y": 2113
   },
@@ -2479,7 +2473,6 @@
     "name": "Тотемы",
     "desc": "Тотем Оленя",
     "category": "free-icon-totem",
-    "icon": "icons/green-totem.png",
     "x": 873,
     "y": 3888
   },
@@ -2524,7 +2517,6 @@
     "name": "Тотемы",
     "desc": "Тотем Котика",
     "category": "free-icon-totem",
-    "icon": "icons/green-totem.png",
     "x": 2377,
     "y": 2321
   },
@@ -3748,7 +3740,6 @@
     "name": "Аномалия",
     "desc": "Звёздочки",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/star.png",
     "x": 1649.88,
     "y": 3853.75
   },
@@ -3784,7 +3775,6 @@
     "name": "Аномалия",
     "desc": "Омут (затягивает)",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/omut.png",
     "x": 1776.25,
     "y": 3514.25
   },
@@ -3793,7 +3783,6 @@
     "name": "Аномалия",
     "desc": "Звёздочки",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/star.png",
     "x": 1506,
     "y": 3932
   },
@@ -3802,7 +3791,6 @@
     "name": "Аномалия",
     "desc": "Омут (Затягивает)",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/omut.png",
     "x": 1047,
     "y": 2540
   },
@@ -5233,7 +5221,6 @@
     "name": "Аномалия",
     "desc": "Омут (затягивает)",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/omut.png",
     "x": 2122.99,
     "y": 4769.48
   },
@@ -5278,7 +5265,6 @@
     "name": "Аномалия",
     "desc": "Омут (затягивает)",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/omut.png",
     "x": 1814.5,
     "y": 2671.5
   },
@@ -5296,7 +5282,6 @@
     "name": "Аномалия",
     "desc": "Омут (затягивает)",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/omut.png",
     "x": 1532.5,
     "y": 1784
   },
@@ -5305,7 +5290,6 @@
     "name": "Аномалия",
     "desc": "Омут (затягивает)",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/omut.png",
     "x": 1705,
     "y": 1738.5
   },
@@ -5692,7 +5676,6 @@
     "name": "Хабы",
     "desc": "",
     "category": "hubs",
-    "icon": "icons/hub_vampire.png",
     "x": 1399.5,
     "y": 1835
   },
@@ -5701,7 +5684,6 @@
     "name": "Хабы",
     "desc": "",
     "category": "hubs",
-    "icon": "icons/hub_werewolf.png",
     "x": 1257.5,
     "y": 4130.5
   },
@@ -5710,7 +5692,6 @@
     "name": "Хабы",
     "desc": "",
     "category": "hubs",
-    "icon": "icons/hub_lizard.png",
     "x": 3410,
     "y": 2514
   },
@@ -5872,7 +5853,6 @@
     "name": "Аномалия",
     "desc": "Звёздочки",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/star.png",
     "x": 1747,
     "y": 2055
   },
@@ -5935,7 +5915,6 @@
     "name": "Взрывные мутанты",
     "desc": "",
     "category": "halloween",
-    "icon": "icons/boom.png",
     "x": 1815.5,
     "y": 3497.5
   },
@@ -5944,7 +5923,6 @@
     "name": "Взрывные мутанты",
     "desc": "",
     "category": "halloween",
-    "icon": "icons/boom.png",
     "x": 1792.5,
     "y": 1787.5
   },
@@ -5962,7 +5940,6 @@
     "name": "Аномалия",
     "desc": "Звёздочки",
     "category": "free-icon-bio-weapon",
-    "icon": "icons/star.png",
     "x": 2701.25,
     "y": 3308.5
   }
