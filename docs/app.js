@@ -8,7 +8,8 @@ const map = L.map("map", {
   maxZoom: 4,
   zoomControl: false,
   attributionControl: false,
-  preferCanvas: true
+  preferCanvas: true,
+  markerZoomAnimation: false
 });
 L.control.zoom({ position: "bottomright" }).addTo(map);
 
@@ -1367,6 +1368,7 @@ function getDotDivIcon(color) {
 const markersLayer = L.layerGroup().addTo(map);
 const pointMarkerCache = new Map();
 let markerRenderFrame = 0;
+let markerFiltersDirty = true;
 let activePointPopup = null;
 const pointPopup = L.popup({
   maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
@@ -1799,6 +1801,11 @@ function undoLastMarkerMove() {
 }
 
 function applyFiltersAndRender() {
+  markerFiltersDirty = true;
+  scheduleMarkerRender();
+}
+
+function scheduleMarkerRender() {
   if (markerRenderFrame) return;
   markerRenderFrame = requestAnimationFrame(renderFilteredMarkers);
 }
@@ -1845,13 +1852,16 @@ function openPointPopup(marker, point) {
 
 function renderFilteredMarkers() {
   markerRenderFrame = 0;
-  visiblePoints = rawPoints.filter(pointMatches);
+  if (markerFiltersDirty) {
+    markerFiltersDirty = false;
+    visiblePoints = rawPoints.filter(pointMatches);
 
-  const total = rawPoints.length;
-  const visible = visiblePoints.length;
-  $stats.textContent =
-    `Точек: ${total}. Видимо: ${visible}` +
-    (droppedOutOfBounds ? `. Отброшено вне карты: ${droppedOutOfBounds}` : "");
+    const total = rawPoints.length;
+    const visible = visiblePoints.length;
+    $stats.textContent =
+      `Точек: ${total}. Видимо: ${visible}` +
+      (droppedOutOfBounds ? `. Отброшено вне карты: ${droppedOutOfBounds}` : "");
+  }
 
   let markerViewport;
   try {
@@ -1935,7 +1945,7 @@ function renderFilteredMarkers() {
   updateMoveUndoButton();
 }
 
-map.on("moveend zoomend", applyFiltersAndRender);
+map.on("moveend", scheduleMarkerRender);
 
 async function init() {
   await initializeAuth();
