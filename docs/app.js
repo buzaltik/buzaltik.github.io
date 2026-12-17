@@ -1121,6 +1121,11 @@ function getCategoryTitle(cat) {
   return (categoryMeta?.[cat]?.title) || cat;
 }
 
+function getPointDescription(point) {
+  const personal = String(point?.desc || "").trim();
+  return personal || String(categoryMeta?.[point?.category]?.description || "").trim();
+}
+
 function getDotDivIcon(color) {
   return L.divIcon({
     className: "",
@@ -1470,7 +1475,7 @@ function pointMatches(p) {
   const q = searchQuery;
   return (
     norm(p.name).includes(q) ||
-    norm(p.desc).includes(q) ||
+    norm(getPointDescription(p)).includes(q) ||
     norm(p.category).includes(q) ||
     norm(getCategoryTitle(p.category)).includes(q)
   );
@@ -1526,7 +1531,7 @@ function applyFiltersAndRender() {
     m._buzPointId = p.id;
 
     const title = p.name || getCategoryTitle(p.category) || p.category;
-    const description = String(p.desc || "").split(/\r?\n/).map(esc).join("<br>");
+    const description = getPointDescription(p).split(/\r?\n/).map(esc).join("<br>");
     const descriptionImage = p.descriptionImage ? (assetCache.get(p.descriptionImage) || p.descriptionImage) : "";
     const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
     const popupHtml = `
@@ -1737,7 +1742,7 @@ function openUsageGuide() {
         <li>Перетащите серую метку на новое место. После отпускания откроется форма предложения — проверьте данные и отправьте её.</li>
         <li>Чтобы сообщить о проблеме, выберите «Пожаловаться на метку» и опишите, что не так.</li>
       </ul></section>
-      ${editorAuthorized ? `<section><h3>Прямое редактирование</h3><ul><li>Включите «Настроить карту», чтобы добавлять и менять метки сразу. В редакторе точки можно загрузить отдельную иконку, не связанную с категорией.</li><li>Все изменения доступны в журнале.</li></ul></section>` : ""}
+      ${editorAuthorized ? `<section><h3>Прямое редактирование</h3><ul><li>Включите «Настроить карту», чтобы добавлять и менять метки сразу.</li><li>В настройках категории задаётся общее описание. У метки можно оставить поле описания пустым или заполнить личный текст, который заменит общее описание.</li><li>В редакторе точки можно загрузить отдельную иконку, не связанную с категорией. Все изменения доступны в журнале.</li></ul></section>` : ""}
       ${!currentUser ? `<div class="helpText">Гости могут искать и просматривать метки. Для личных пресетов и предложений войдите или создайте аккаунт.</div>` : !mapApproved ? `<div class="helpText">Аккаунт создан. Для предложений дождитесь подтверждения доступа владельцем; карту и категории можно просматривать.</div>` : ""}
     </div>
     <div class="formActions"><button class="btn" type="button" data-close>Понятно</button></div>
@@ -2254,7 +2259,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       <div class="formRow"><label for="proposalCategory">Категория</label><select class="field" id="proposalCategory">${proposalCategoryOptions(defaultCategory)}</select></div>
       ${kind === "edit" ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : "Останется на текущем месте"}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕНЕСТИ</button></div>` : ""}
     ` : ""}
-    <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(draft?.description ?? (kind === "edit" ? point.desc : ""))}</textarea></div>
+    <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(draft?.description ?? (kind === "edit" ? getPointDescription(point) : ""))}</textarea></div>
     <div class="formRow"><label for="proposalImage">${kind === "report" ? "Скриншот к жалобе" : "Картинка к описанию"}</label><input class="field" id="proposalImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"><div class="fileHelp" id="proposalImageHelp">Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.</div><img id="proposalImagePreview" class="proposalAttachmentPreview" alt="Предпросмотр вложения" hidden></div>
     <div id="proposalFormNotice" class="proposalNotice" role="status" aria-live="polite"></div>
     <div class="formActions"><button class="btn" type="button" id="proposalSubmitBtn">Отправить владельцу</button><button class="btn btn--ghost" type="button" data-close>Отмена</button></div>
@@ -2480,7 +2485,7 @@ async function renderProposalModal(view) {
       detail = `<div><strong>Новая метка:</strong> ${esc(proposal.name || categoryTitle || "Без названия")} · ${esc(categoryTitle)}</div>`;
     } else if (proposal.kind === "edit") {
       const currentLabel = point ? `${point.name || getCategoryTitle(point.category)} · ${getCategoryTitle(point.category)}` : "Точка больше не найдена";
-      detail = `<div><strong>Метка:</strong> ${esc(currentLabel)}</div><div class="proposalDiff"><div class="proposalDiff__current">Сейчас: ${esc(point?.desc || "описание пустое")}</div><div class="proposalDiff__new">Предлагается: ${esc(proposal.name || "Без названия")} · ${esc(categoryTitle)} — ${esc(proposal.description || "описание без изменений")}</div></div>`;
+      detail = `<div><strong>Метка:</strong> ${esc(currentLabel)}</div><div class="proposalDiff"><div class="proposalDiff__current">Сейчас: ${esc(getPointDescription(point) || "описание пустое")}</div><div class="proposalDiff__new">Предлагается: ${esc(proposal.name || "Без названия")} · ${esc(categoryTitle)} — ${esc(proposal.description || "описание без изменений")}</div></div>`;
     } else {
       detail = `<div><strong>Метка:</strong> ${esc(point ? (point.name || getCategoryTitle(point.category)) : "Точка больше не найдена")}</div><div><strong>Описание проблемы:</strong><br>${esc(proposal.description || "").replace(/\r?\n/g, "<br>")}</div>`;
     }
@@ -2826,6 +2831,7 @@ $proposalMoveCancel?.addEventListener("click", cancelProposalMoveMode);
 
 function openCategoryEditor(cat) {
   const currentTitle = getCategoryTitle(cat);
+  const currentDescription = categoryMeta?.[cat]?.description || "";
   const currentIcon = categoryMeta?.[cat]?.icon || "";
   const currentFolder = categoryFolderId(cat);
   openModal("Метка / Категория", `
@@ -2837,6 +2843,11 @@ function openCategoryEditor(cat) {
     <div class="formRow">
       <label>Отображаемое имя</label>
       <input class="field" id="catTitle" value="${esc(currentTitle)}" />
+    </div>
+    <div class="formRow">
+      <label>Общее описание категории</label>
+      <textarea class="field" id="catDescription" maxlength="6000" placeholder="Показывается у меток этой категории без личного описания">${esc(currentDescription)}</textarea>
+      <div class="helpText">У метки с личным описанием будет показан её текст. Если личное описание пустое, будет показано это общее описание.</div>
     </div>
     <div class="formRow">
       <label>Картинка для меток этой категории</label>
@@ -2872,10 +2883,13 @@ function openCategoryEditor(cat) {
   const $save = document.getElementById("catSaveBtn");
   $save?.addEventListener("click", () => {
     const title = String(document.getElementById("catTitle")?.value || "").trim();
+    const description = String(document.getElementById("catDescription")?.value || "").trim();
     const folderId = String(document.getElementById("catFolder")?.value || "__unfiled__");
     if (folderId === "__unfiled__") delete categoryFolderAssignments[cat];
     else categoryFolderAssignments[cat] = folderId;
     categoryMeta[cat] = { ...(categoryMeta[cat] || {}), title: title || cat };
+    if (description) categoryMeta[cat].description = description;
+    else delete categoryMeta[cat].description;
     if (selectedIcon) categoryMeta[cat].icon = selectedIcon;
     else delete categoryMeta[cat].icon;
     iconCache.clear();
@@ -2923,6 +2937,10 @@ function createCategoryFlow() {
       <label>Отображаемое имя</label>
       <input class="field" id="newCatTitle" placeholder="например: Бункер" />
     </div>
+    <div class="formRow">
+      <label>Общее описание категории (необязательно)</label>
+      <textarea class="field" id="newCatDescription" maxlength="6000" placeholder="Показывается у меток без личного описания"></textarea>
+    </div>
     <div class="formActions">
       <button class="btn" type="button" id="newCatCreateBtn">Создать</button>
       <button class="btn btn--ghost" type="button" data-close>Отмена</button>
@@ -2933,6 +2951,7 @@ function createCategoryFlow() {
   $btn?.addEventListener("click", () => {
     const id = String(document.getElementById("newCatId")?.value || "").trim();
     const title = String(document.getElementById("newCatTitle")?.value || "").trim();
+    const description = String(document.getElementById("newCatDescription")?.value || "").trim();
     if (!id) {
       alert("Укажи техническое имя категории.");
       return;
@@ -2943,6 +2962,7 @@ function createCategoryFlow() {
     }
     if (!categoryOrder.includes(id)) categoryOrder.push(id);
     categoryMeta[id] = { ...(categoryMeta[id] || {}), title: title || id };
+    if (description) categoryMeta[id].description = description;
     enabledCategories.add(id);
     saveLocalState();
     buildCategories(rawPoints);
@@ -2970,8 +2990,9 @@ function openPointEditor(pointId) {
       <input class="field" id="pName" value="${esc(p.name)}" placeholder="например: Улей" />
     </div>
     <div class="formRow">
-      <label>Описание</label>
-      <textarea class="field" id="pDesc" placeholder="...">${esc(p.desc)}</textarea>
+      <label>Описание этой метки</label>
+      <textarea class="field" id="pDesc" placeholder="Пустое поле использует общее описание категории">${esc(p.desc)}</textarea>
+      <div class="helpText">Если оставить поле пустым, метка будет показывать общее описание категории. Заполненный текст заменит его только для этой метки.</div>
     </div>
     <div class="formRow">
       <label>Картинка в карточке точки</label>
