@@ -130,6 +130,7 @@ const $backupImportBtn = document.getElementById("backupImportBtn");
 const $backupImportInput = document.getElementById("backupImportInput");
 const $resetLocalBtn = document.getElementById("resetLocalBtn");
 const $addFolderBtn = document.getElementById("addFolderBtn");
+const $bulkRenamePointsBtn = document.getElementById("bulkRenamePointsBtn");
 const $folderHelp = document.getElementById("folderHelp");
 const $adminBar = document.querySelector(".adminBar");
 
@@ -313,6 +314,7 @@ function deleteCategoryFolder(folderId) {
 $addFolderBtn?.addEventListener("click", () => {
   if (isAdmin) createCategoryFolder();
 });
+$bulkRenamePointsBtn?.addEventListener("click", openBulkRenameModal);
 
 function renderCategoryPresets() {
   if (!$presetSelect) return;
@@ -2225,6 +2227,98 @@ function openModal(title, html) {
   $modalTitle.textContent = title;
   $modalBody.innerHTML = html;
   $modal.setAttribute("aria-hidden", "false");
+}
+
+function openBulkRenameModal() {
+  if (!editorAuthorized || !isAdmin) return;
+
+  const groups = new Map();
+  for (const point of rawPoints) {
+    const name = String(point.name || "").trim();
+    if (!name) continue;
+    if (!groups.has(name)) groups.set(name, []);
+    groups.get(name).push(point);
+  }
+
+  const entries = [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0], "ru"));
+  if (!entries.length) {
+    alert("На карте пока нет точек с названиями.");
+    return;
+  }
+
+  const options = entries.map(([name, points], index) =>
+    `<option value="${index}">${esc(name)} — ${points.length} ${points.length === 1 ? "точка" : points.length < 5 ? "точки" : "точек"}</option>`
+  ).join("");
+
+  openModal("Массовое переименование точек", `
+    <div class="formRow">
+      <label for="bulkRenameSource">Какое название переименовать?</label>
+      <select class="field" id="bulkRenameSource">${options}</select>
+      <div class="helpText">Список объединяет все точки с одинаковым названием во всех категориях.</div>
+    </div>
+    <div class="formRow">
+      <label for="bulkRenameTarget">Новое название</label>
+      <input class="field" id="bulkRenameTarget" maxlength="120" placeholder="Например: Уголёк" />
+    </div>
+    <div class="formRow">
+      <div class="helpText" id="bulkRenamePreview" aria-live="polite"></div>
+    </div>
+    <div class="formActions">
+      <button class="btn" type="button" id="bulkRenameApply">Переименовать все</button>
+      <button class="btn btn--ghost" type="button" data-close>Отмена</button>
+    </div>
+  `);
+
+  const $source = document.getElementById("bulkRenameSource");
+  const $target = document.getElementById("bulkRenameTarget");
+  const $preview = document.getElementById("bulkRenamePreview");
+  const updatePreview = () => {
+    const entry = entries[Number($source?.value) || 0];
+    if (!entry || !$preview) return;
+    const [name, points] = entry;
+    const categoryCounts = new Map();
+    for (const point of points) {
+      const title = getCategoryTitle(point.category);
+      categoryCounts.set(title, (categoryCounts.get(title) || 0) + 1);
+    }
+    const categoryText = [...categoryCounts.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0], "ru"))
+      .map(([title, count]) => `${title}: ${count}`)
+      .join(" · ");
+    $preview.textContent = `Будет изменено: ${points.length} точек. Категории: ${categoryText || "не указаны"}. Текущее название: «${name}».`;
+    if ($target && !$target.value) $target.placeholder = name;
+  };
+  $source?.addEventListener("change", () => {
+    if ($target) $target.value = "";
+    updatePreview();
+  });
+  updatePreview();
+
+  document.getElementById("bulkRenameApply")?.addEventListener("click", () => {
+    if (!editorAuthorized || !isAdmin) return;
+    const entry = entries[Number($source?.value) || 0];
+    const nextName = String($target?.value || "").trim();
+    if (!entry) return;
+    if (!nextName) {
+      alert("Укажи новое название.");
+      $target?.focus();
+      return;
+    }
+    const [oldName, points] = entry;
+    if (nextName === oldName) {
+      alert("Новое название совпадает с текущим.");
+      return;
+    }
+    if (!confirm(`Переименовать все ${points.length} точек «${oldName}» в «${nextName}»? Координаты, категории и остальные свойства останутся без изменений.`)) return;
+
+    for (const point of points) {
+      if (point.name === oldName) point.name = nextName;
+    }
+    saveLocalState();
+    applyFiltersAndRender();
+    closeModal();
+    setSyncStatus(`Переименовано точек: ${points.length}. Сохранение…`);
+  });
 }
 
 function openUsageGuide() {
