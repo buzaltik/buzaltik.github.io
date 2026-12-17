@@ -25,6 +25,7 @@ button{color:inherit}
 .authGate__eyebrow{color:#a783dc;font-size:8px;font-weight:850;letter-spacing:.18em}
 .authGate h1{margin:12px 0 8px;color:#f5efff;font-size:25px;letter-spacing:-.04em}
 .authGate p{margin:0 auto;color:#b9adc8;font-size:13px;line-height:1.55}
+.authGate .authGate__community{margin-top:12px;color:#d0c4dd}
 .authGate__actions{display:grid;gap:9px;margin-top:22px}
 .authGate__registerRow{display:grid;grid-template-columns:1.1fr .9fr;gap:9px}
 .authGate__actions .btn{min-height:43px}
