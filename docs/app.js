@@ -1365,6 +1365,9 @@ function getDotDivIcon(color) {
 }
 
 const markersLayer = L.layerGroup().addTo(map);
+const markerClustersLayer = L.layerGroup().addTo(map);
+const pointMarkerCache = new Map();
+let markerRenderFrame = 0;
 
 function preparePoints(points) {
   droppedOutOfBounds = 0;
@@ -1760,6 +1763,34 @@ function undoLastMarkerMove() {
 }
 
 function applyFiltersAndRender() {
+  if (markerRenderFrame) return;
+  markerRenderFrame = requestAnimationFrame(renderFilteredMarkers);
+}
+
+function getPointMarkerSignature(point) {
+  const category = point.category || "building";
+  const iconPath = point.markerIcon || categoryMeta?.[category]?.icon || "";
+  const iconUrl = iconPath ? (assetCache.get(iconPath) || iconPath) : "";
+  const descriptionImage = point.descriptionImage
+    ? (assetCache.get(point.descriptionImage) || point.descriptionImage)
+    : "";
+  return JSON.stringify([
+    point.id,
+    point.x,
+    point.y,
+    category,
+    iconUrl,
+    point.name || getCategoryTitle(category) || category,
+    getPointDescription(point),
+    getPointLoot(point),
+    descriptionImage,
+    isAdmin,
+    !!(currentUser && mapApproved && !editorAuthorized)
+  ]);
+}
+
+function renderFilteredMarkers() {
+  markerRenderFrame = 0;
   visiblePoints = rawPoints.filter(pointMatches);
 
   const total = rawPoints.length;
@@ -1768,90 +1799,173 @@ function applyFiltersAndRender() {
     `Точек: ${total}. Видимо: ${visible}` +
     (droppedOutOfBounds ? `. Отброшено вне карты: ${droppedOutOfBounds}` : "");
 
-  markersLayer.clearLayers();
+  markerClustersLayer.clearLayers();
 
-  for (const p of visiblePoints) {
-    const latlng = [p.y, p.x];
-    const color = hashColor(p.category || "building");
-    const iconPath = p.markerIcon || categoryMeta?.[p.category]?.icon;
-    const icon = iconPath ? getLeafletIcon(iconPath) : getDotDivIcon(color);
+  let markerViewport;
+  try {
+    markerViewport = map.getBounds().pad(0.3);
+  } catch {
+    markerViewport = L.latLngBounds(bounds);
+  }
+  const inViewport = visiblePoints.filter(point => markerViewport.contains([point.y, point.x]));
+  const zoom = map.getZoom();
+  const shouldCluster = zoom < 0.5;
+  const clusterCellSize = 48;
+  const pointGroups = new Map();
 
-    const m = L.marker(latlng, {
-      icon,
-      draggable: !!isAdmin,
-      keyboard: false
-    }).addTo(markersLayer);
-    m._buzPointId = p.id;
+  if (shouldCluster) {
+    for (const point of inViewport) {
+      const projected = map.project([point.y, point.x], zoom);
+      const cellX = Math.floor(projected.x / clusterCellSize);
+      const cellY = Math.floor(projected.y / clusterCellSize);
+      const key = `${cellX}:${cellY}`;
+      if (!pointGroups.has(key)) pointGroups.set(key, []);
+      pointGroups.get(key).push(point);
+    }
+  }
 
-    const title = p.name || getCategoryTitle(p.category) || p.category;
-    const description = getPointDescription(p).split(/\r?\n/).map(esc).join("<br>");
-    const loot = getPointLoot(p);
-    const lootHtml = loot.length ? `<div class="popupLoot"><b>Добывается:</b> ${loot.map(esc).join(", ")}</div>` : "";
-    const descriptionImage = p.descriptionImage ? (assetCache.get(p.descriptionImage) || p.descriptionImage) : "";
-    const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
-    const popupHtml = `
-      <b>${esc(title)}</b>
-      ${description ? `<div class="popupDescription">${description}</div>` : ""}
-      ${lootHtml}
-      ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
-      ${isAdmin ? `<hr style="opacity:.2"><button data-edit-point="${esc(p.id)}" style="padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;">Редактировать</button>` : ""}
-      ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Пожаловаться на метку</button></div>` : ""}
-    `;
-    m.bindPopup(popupHtml, {
-      maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
-      minWidth: 140,
-      maxHeight: Math.floor(window.innerHeight * 0.78),
-      autoPan: true,
-      keepInView: true
+  const clusteredPointIds = new Set();
+  for (const group of pointGroups.values()) {
+    if (group.length < 2) continue;
+    group.forEach(point => clusteredPointIds.add(point.id));
+    const groupBounds = L.latLngBounds(group.map(point => [point.y, point.x]));
+    const center = groupBounds.getCenter();
+    const cluster = L.marker(center, {
+      icon: L.divIcon({
+        className: "markerClusterIcon",
+        html: `<span class="markerCluster__count">${group.length}</span>`,
+        iconSize: [34, 34],
+        iconAnchor: [17, 17]
+      }),
+      keyboard: false,
+      zIndexOffset: 1000
+    }).addTo(markerClustersLayer);
+    cluster.on("click", event => {
+      if (event.originalEvent) L.DomEvent.stop(event.originalEvent);
+      const nextZoom = Math.min(map.getZoom() + 1, map.getMaxZoom());
+      const northEast = groupBounds.getNorthEast();
+      const southWest = groupBounds.getSouthWest();
+      if (northEast.equals(southWest)) map.setView(center, nextZoom);
+      else map.fitBounds(groupBounds.pad(0.35), { maxZoom: Math.min(map.getMaxZoom(), nextZoom + 1) });
     });
-    m.on("popupopen", event => {
-      const popupElement = event.popup.getElement();
-      const image = popupElement?.querySelector(".popupDescriptionImage");
-      if (image) {
-        image.tabIndex = 0;
-        image.setAttribute("role", "button");
-        image.setAttribute("aria-label", `Увеличить изображение: ${image.alt || "картинка к метке"}`);
-        image.title = "Открыть в крупном размере";
-        if (!image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
-      }
-      popupElement?.querySelectorAll("button[data-point-proposal]").forEach(button => {
-        button.addEventListener("click", clickEvent => {
-          clickEvent.preventDefault();
-          const kind = button.getAttribute("data-point-proposal");
-          if (kind === "edit" || kind === "report") openProposalForm(kind, { point: p });
+    cluster.on("contextmenu", event => {
+      if (event.originalEvent) L.DomEvent.stop(event.originalEvent);
+      const nextZoom = Math.min(map.getZoom() + 1, map.getMaxZoom());
+      map.fitBounds(groupBounds.pad(0.35), { maxZoom: Math.min(map.getMaxZoom(), nextZoom + 1) });
+    });
+  }
+
+  const wantedIds = new Set();
+  for (const p of inViewport) {
+    if (clusteredPointIds.has(p.id)) continue;
+    wantedIds.add(p.id);
+    const signature = getPointMarkerSignature(p);
+    let cached = pointMarkerCache.get(p.id);
+    if (cached && (cached.signature !== signature || cached.point !== p)) {
+      markersLayer.removeLayer(cached.marker);
+      pointMarkerCache.delete(p.id);
+      cached = null;
+    }
+
+    let m = cached?.marker;
+    if (!m) {
+      const latlng = [p.y, p.x];
+      const color = hashColor(p.category || "building");
+      const iconPath = p.markerIcon || categoryMeta?.[p.category]?.icon;
+      const icon = iconPath ? getLeafletIcon(iconPath) : getDotDivIcon(color);
+      const title = p.name || getCategoryTitle(p.category) || p.category;
+      const rawDescription = getPointDescription(p);
+      const description = rawDescription.split(/\r?\n/).map(esc).join("<br>");
+      const loot = getPointLoot(p);
+      const lootHtml = loot.length ? `<div class="popupLoot"><b>Добывается:</b> ${loot.map(esc).join(", ")}</div>` : "";
+      const descriptionImage = p.descriptionImage ? (assetCache.get(p.descriptionImage) || p.descriptionImage) : "";
+      const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
+      m = L.marker(latlng, {
+        icon,
+        draggable: !!isAdmin,
+        keyboard: false
+      });
+      m._buzPointId = p.id;
+
+      const popupHtml = `
+        <b>${esc(title)}</b>
+        ${description ? `<div class="popupDescription">${description}</div>` : ""}
+        ${lootHtml}
+        ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
+        ${isAdmin ? `<hr style="opacity:.2"><button data-edit-point="${esc(p.id)}" style="padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;">Редактировать</button>` : ""}
+        ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Пожаловаться на метку</button></div>` : ""}
+      `;
+      m.bindPopup(popupHtml, {
+        maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
+        minWidth: 140,
+        maxHeight: Math.floor(window.innerHeight * 0.78),
+        autoPan: true,
+        keepInView: true
+      });
+      m.on("popupopen", event => {
+        const popupElement = event.popup.getElement();
+        const image = popupElement?.querySelector(".popupDescriptionImage");
+        if (image) {
+          image.tabIndex = 0;
+          image.setAttribute("role", "button");
+          image.setAttribute("aria-label", `Увеличить изображение: ${image.alt || "картинка к метке"}`);
+          image.title = "Открыть в крупном размере";
+          if (!image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
+        }
+        popupElement?.querySelectorAll("button[data-point-proposal]").forEach(button => {
+          button.addEventListener("click", clickEvent => {
+            clickEvent.preventDefault();
+            const kind = button.getAttribute("data-point-proposal");
+            if (kind === "edit" || kind === "report") openProposalForm(kind, { point: p });
+          });
         });
       });
-    });
 
-    if (isAdmin) {
-      m.on("contextmenu", event => openPointActionsMenu(event, p));
-      m.on("dragend", () => {
-        const ll = m.getLatLng();
-        const nextX = Number(ll.lng.toFixed(2));
-        const nextY = Number(ll.lat.toFixed(2));
-        if (nextX !== Number(p.x) || nextY !== Number(p.y)) {
-          markerMoveHistory.push({ pointId: p.id, x: Number(p.x), y: Number(p.y) });
-          if (markerMoveHistory.length > 30) markerMoveHistory.shift();
-          p.x = nextX;
-          p.y = nextY;
-          updateMoveUndoButton();
-        }
-        saveLocalState();
-        applyFiltersAndRender();
-      });
-      m.on("popupopen", (e) => {
-        const btn = e.popup.getElement()?.querySelector("button[data-edit-point]");
-        if (btn) {
-          btn.addEventListener("click", (ev) => {
-            ev.preventDefault();
-            openPointEditor(p.id);
-          });
-        }
-      });
+      if (isAdmin) {
+        m.on("contextmenu", event => openPointActionsMenu(event, p));
+        m.on("dragend", () => {
+          const ll = m.getLatLng();
+          const nextX = Number(ll.lng.toFixed(2));
+          const nextY = Number(ll.lat.toFixed(2));
+          if (nextX !== Number(p.x) || nextY !== Number(p.y)) {
+            markerMoveHistory.push({ pointId: p.id, x: Number(p.x), y: Number(p.y) });
+            if (markerMoveHistory.length > 30) markerMoveHistory.shift();
+            p.x = nextX;
+            p.y = nextY;
+            updateMoveUndoButton();
+          }
+          saveLocalState();
+          applyFiltersAndRender();
+        });
+        m.on("popupopen", (e) => {
+          const btn = e.popup.getElement()?.querySelector("button[data-edit-point]");
+          if (btn) {
+            btn.addEventListener("click", (ev) => {
+              ev.preventDefault();
+              openPointEditor(p.id);
+            });
+          }
+        });
+      }
+      pointMarkerCache.set(p.id, { marker: m, signature, point: p });
+    }
+    if (!markersLayer.hasLayer(m)) markersLayer.addLayer(m);
+  }
+
+  for (const marker of markersLayer.getLayers()) {
+    if (!wantedIds.has(marker._buzPointId)) markersLayer.removeLayer(marker);
+  }
+  const currentPointIds = new Set(rawPoints.map(point => point.id));
+  for (const [pointId, cached] of pointMarkerCache) {
+    if (!currentPointIds.has(pointId)) {
+      markersLayer.removeLayer(cached.marker);
+      pointMarkerCache.delete(pointId);
     }
   }
   updateMoveUndoButton();
 }
+
+map.on("moveend zoomend", applyFiltersAndRender);
 
 async function init() {
   await initializeAuth();
