@@ -1,3 +1,5 @@
+import nodemailer from "npm:nodemailer@^9";
+
 const OWNER_EMAIL = "buzalt@mail.ru";
 const MAP_URL = "https://buzaltik.github.io/";
 
@@ -29,11 +31,11 @@ Deno.serve(async request => {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const resendApiKey = Deno.env.get("RESEND_API_KEY") || "";
-  const from = Deno.env.get("REGISTRATION_EMAIL_FROM") || "";
-  if (!resendApiKey || !from) {
-    console.error("Missing RESEND_API_KEY or REGISTRATION_EMAIL_FROM Edge Function secret");
-    return Response.json({ error: "Email sender is not configured" }, { status: 500 });
+  const mailruEmail = Deno.env.get("MAILRU_EMAIL") || OWNER_EMAIL;
+  const mailruAppPassword = Deno.env.get("MAILRU_APP_PASSWORD") || "";
+  if (!mailruAppPassword) {
+    console.error("Missing MAILRU_APP_PASSWORD Edge Function secret");
+    return Response.json({ error: "Mail.ru SMTP is not configured" }, { status: 500 });
   }
 
   let payload: { type?: string; record?: { user_id?: string; user_email?: string | null; status?: string; requested_at?: string } };
@@ -54,25 +56,25 @@ Deno.serve(async request => {
     ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Moscow" }).format(new Date(record.requested_at))
     : "время неизвестно";
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${resendApiKey}`,
-      "Content-Type": "application/json",
-      "Idempotency-Key": `map-registration-${record.user_id}`
-    },
-    body: JSON.stringify({
-      from,
-      to: [OWNER_EMAIL],
-      subject: "Новая регистрация в Путевом Атласе",
-      text: `Зарегистрировался новый пользователь: ${email}. Время: ${createdAt}. Откройте карту и выберите Аккаунт → Подтверждение регистрации: ${MAP_URL}`,
-      html: `<div style="font-family:Arial,sans-serif;color:#21172c"><h2>Новая регистрация</h2><p>В Путевом Атласе зарегистрировался пользователь <strong>${escapedEmail}</strong>.</p><p>Время регистрации: ${escapeHtml(createdAt)} (МСК).</p><p><a href="${MAP_URL}">Открыть карту и подтвердить доступ</a></p></div>`
-    })
+  const transport = nodemailer.createTransport({
+    host: "smtp.mail.ru",
+    port: 465,
+    secure: true,
+    auth: { user: mailruEmail, pass: mailruAppPassword }
   });
 
-  if (!response.ok) {
-    console.error("Resend rejected registration notice with status", response.status);
-    return Response.json({ error: "Email provider rejected the notification" }, { status: 502 });
+  try {
+    await transport.sendMail({
+      from: `Путевой Атлас <${mailruEmail}>`,
+      to: OWNER_EMAIL,
+      subject: "Новая регистрация в Путевом Атласе",
+      text: `Зарегистрировался новый пользователь: ${email}. Время: ${createdAt}. Откройте карту и выберите Аккаунт → Подтверждение регистрации: ${MAP_URL}`,
+      html: `<div style="font-family:Arial,sans-serif;color:#21172c"><h2>Новая регистрация</h2><p>В Путевом Атласе зарегистрировался пользователь <strong>${escapedEmail}</strong>.</p><p>Время регистрации: ${escapeHtml(createdAt)} (МСК).</p><p><a href="${MAP_URL}">Открыть карту и подтвердить доступ</a></p></div>`,
+      messageId: `<map-registration-${record.user_id}@buzaltik.github.io>`
+    });
+  } catch {
+    console.error("Mail.ru SMTP could not send registration notification");
+    return Response.json({ error: "Mail.ru SMTP rejected the notification" }, { status: 502 });
   }
 
   return Response.json({ sent: true });

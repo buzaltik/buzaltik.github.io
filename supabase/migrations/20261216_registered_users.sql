@@ -11,8 +11,8 @@ declare
   target_user_id uuid;
 begin
   if not exists (
-    select 1 from public.map_editors
-    where user_id = auth.uid() and role = 'owner'
+    select 1 from public.map_editors e
+    where e.user_id = auth.uid() and e.role = 'owner'
   ) then
     raise exception 'Только владелец карты может выдавать доступ';
   end if;
@@ -57,8 +57,8 @@ set search_path = ''
 as $$
 begin
   if not exists (
-    select 1 from public.map_editors
-    where user_id = auth.uid() and role = 'owner'
+    select 1 from public.map_editors e
+    where e.user_id = auth.uid() and e.role = 'owner'
   ) then
     raise exception 'Только владелец карты может смотреть список пользователей';
   end if;

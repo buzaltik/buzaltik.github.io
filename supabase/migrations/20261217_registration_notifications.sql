@@ -20,6 +20,42 @@ $$;
 revoke all on function public.is_map_owner() from public;
 grant execute on function public.is_map_owner() to authenticated;
 
+-- Recreate the owner list RPC with qualified role references. In a RETURNS TABLE
+-- function, the output column `role` is also a PL/pgSQL variable.
+create or replace function public.list_registered_map_users()
+returns table (
+  email text,
+  role text,
+  created_at timestamptz,
+  email_confirmed_at timestamptz,
+  access_status text
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_map_owner() then
+    raise exception 'Только владелец карты может смотреть список пользователей';
+  end if;
+
+  return query
+  select u.email::text,
+         coalesce(e.role, 'viewer')::text,
+         u.created_at,
+         u.email_confirmed_at,
+         case when e.role = 'owner' then 'approved' else coalesce(a.status, 'pending') end::text
+  from auth.users u
+  left join public.map_editors e on e.user_id = u.id
+  left join public.map_access_requests a on a.user_id = u.id
+  order by u.created_at desc;
+end;
+$$;
+
+revoke all on function public.list_registered_map_users() from public;
+grant execute on function public.list_registered_map_users() to authenticated;
+
 drop policy if exists "Owners can read all map approvals" on public.map_access_requests;
 create policy "Owners can read all map approvals"
   on public.map_access_requests for select to authenticated

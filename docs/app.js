@@ -1974,7 +1974,7 @@ async function openEditorAccessModal() {
   }).join("");
   openModal("Подтверждение регистрации", `
     <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : `Зарегистрировано аккаунтов: ${entries.length}. Сначала одобрите доступ к карте после подтверждения почты. Право редактирования выдается отдельно; одновременно оно есть у владельца и одного редактора.`}</div>
-    ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261217_manual_approval_realtime.sql</code>.</div>` : ""}
+    ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните исправленное SQL-обновление из <code>supabase/migrations/20261217_registration_notifications.sql</code>.</div>` : ""}
     <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">Пока никто не зарегистрировался.</div>` : "")}</div>
     <div id="editorAccessNotice" class="helpText" role="status"></div>
     <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
