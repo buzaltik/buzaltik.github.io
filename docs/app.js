@@ -77,6 +77,9 @@ let zoneCategories = [{ ...DEFAULT_ZONE_CATEGORY }];
 let mapZones = [];
 let zoneDrawMode = false;
 let zoneDraftPoints = [];
+let zoneEditingId = null;
+let zoneEditingOriginal = null;
+let zoneEditHandlesLayer = L.layerGroup().addTo(map);
 let zoneLayer = L.layerGroup().addTo(map);
 let zoneDraftLayer = L.layerGroup().addTo(map);
 
@@ -151,11 +154,52 @@ function redrawZoneDraft() {
 }
 
 function stopZoneDrawing() {
+  if (zoneEditingId && zoneEditingOriginal) {
+    const zone = mapZones.find(item => item.id === zoneEditingId);
+    if (zone) zone.points = zoneEditingOriginal;
+  }
+  zoneEditingId = null;
+  zoneEditingOriginal = null;
+  zoneEditHandlesLayer.clearLayers();
   zoneDrawMode = false;
   zoneDraftPoints = [];
   zoneDraftLayer.clearLayers();
-  if ($zoneDrawToolbar) $zoneDrawToolbar.hidden = true;
+  if ($zoneDrawToolbar) {
+    $zoneDrawToolbar.hidden = true;
+    const label = $zoneDrawToolbar.querySelector("span");
+    if (label) label.textContent = "Отмечайте вершины границы зоны";
+    if ($finishZoneDrawBtn) $finishZoneDrawBtn.textContent = "Завершить";
+  }
   map.getContainer().style.cursor = "";
+  renderMapZones();
+}
+
+function startZoneGeometryEdit(zoneId) {
+  if (!isZoneOwner() || !isAdmin) return;
+  const zone = mapZones.find(item => item.id === zoneId);
+  if (!zone) return;
+  closeModal();
+  zoneEditingId = zone.id;
+  zoneEditingOriginal = zone.points.map(point => ({ ...point }));
+  if ($zoneDrawToolbar) {
+    $zoneDrawToolbar.hidden = false;
+    const label = $zoneDrawToolbar.querySelector("span");
+    if (label) label.textContent = "Перетаскивайте вершины, чтобы изменить контур";
+    if ($finishZoneDrawBtn) $finishZoneDrawBtn.textContent = "Сохранить контур";
+  }
+  zoneEditHandlesLayer.clearLayers();
+  zone.points.forEach((point, index) => {
+    const handle = L.marker([point.y, point.x], {
+      draggable: true,
+      icon: L.divIcon({ className: "zoneVertexHandle", html: "<span></span>", iconSize: [18, 18], iconAnchor: [9, 9] })
+    }).addTo(zoneEditHandlesLayer);
+    handle.on("drag", event => {
+      const latlng = event.target.getLatLng();
+      zone.points[index] = { x: Number(latlng.lng.toFixed(2)), y: Number(latlng.lat.toFixed(2)) };
+      renderMapZones();
+    });
+  });
+  map.getContainer().style.cursor = "grab";
 }
 
 function startZoneDrawing() {
@@ -169,6 +213,23 @@ function startZoneDrawing() {
 }
 
 function finishZoneDrawing() {
+  if (zoneEditingId) {
+    void (async () => {
+      try {
+        await saveMapZones();
+        zoneEditingId = null;
+        zoneEditingOriginal = null;
+        zoneEditHandlesLayer.clearLayers();
+        if ($zoneDrawToolbar) $zoneDrawToolbar.hidden = true;
+        map.getContainer().style.cursor = "";
+        renderMapZones();
+        openZonesManager();
+      } catch (error) {
+        alert("Не удалось сохранить контур: " + error.message);
+      }
+    })();
+    return;
+  }
   if (!zoneDrawMode || zoneDraftPoints.length < 3) {
     alert("Для создания зоны поставьте минимум три точки.");
     return;
@@ -235,9 +296,10 @@ function openZonesManager() {
       <div class="formRow"><label for="zoneEditName">Название</label><input class="field" id="zoneEditName" maxlength="100" value="${esc(zone.name)}" /></div>
       <div class="formRow"><label for="zoneEditDescription">Описание</label><textarea class="field" id="zoneEditDescription" rows="3">${esc(zone.description)}</textarea></div>
       <div class="formRow"><label for="zoneEditColor">Цвет области</label><input id="zoneEditColor" type="color" value="${zone.color}" /></div>
-      <div class="modalActions"><button class="btn" id="zoneEditSaveBtn" type="button">Сохранить</button><button class="btn btn--ghost" id="zoneEditCancelBtn" type="button">Назад</button></div>
+      <div class="modalActions"><button class="btn" id="zoneEditSaveBtn" type="button">Сохранить</button><button class="btn btn--ghost" id="zoneEditGeometryBtn" type="button">Изменить контур</button><button class="btn btn--ghost" id="zoneEditCancelBtn" type="button">Назад</button></div>
     `);
     document.getElementById("zoneEditCancelBtn")?.addEventListener("click", openZonesManager);
+    document.getElementById("zoneEditGeometryBtn")?.addEventListener("click", () => startZoneGeometryEdit(zone.id));
     document.getElementById("zoneEditSaveBtn")?.addEventListener("click", async () => {
       zone.name = document.getElementById("zoneEditName")?.value.trim() || zone.name;
       zone.description = document.getElementById("zoneEditDescription")?.value.trim() || "";
