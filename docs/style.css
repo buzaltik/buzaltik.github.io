@@ -422,3 +422,5 @@ button{color:inherit}
 .zoneManager__category{display:grid;grid-template-columns:minmax(0,1fr) 42px auto;gap:8px}
 .zoneManager__category input[type=color]{width:42px;height:40px;padding:3px;border:1px solid var(--line-soft);border-radius:9px;background:#17121d}
 @media(max-width:640px){.zoneDrawToolbar{top:94px;width:calc(100% - 24px);justify-content:center;flex-wrap:wrap}.zoneDrawToolbar span{width:100%;text-align:center}.zoneManager__item{flex-wrap:wrap}.zoneManager__name{min-width:100px}}
+
+.zoneVertexHandle{background:transparent;border:0}.zoneVertexHandle span{display:block;width:16px;height:16px;border:2px solid #fff;border-radius:50%;background:#d69a36;box-shadow:0 1px 8px rgba(0,0,0,.7)}
