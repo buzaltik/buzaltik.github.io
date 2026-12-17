@@ -143,9 +143,9 @@ const $layout = document.querySelector(".layout");
 const $authGate = document.getElementById("authGate");
 const $authGateSignup = document.getElementById("authGateSignup");
 const $authGateLogin = document.getElementById("authGateLogin");
-const $authGateLogout = document.getElementById("authGateLogout");
-const $authGateDiscord = document.getElementById("authGateDiscord");
-const $authGateStatus = document.getElementById("authGateStatus");
+const $authGateGuest = document.getElementById("authGateGuest");
+const $authGateBenefitsToggle = document.getElementById("authGateBenefitsToggle");
+const $authGateBenefits = document.getElementById("authGateBenefits");
 const $undoMoveBtn = document.getElementById("undoMoveBtn");
 const $imageViewer = document.getElementById("imageViewer");
 const $imageViewerImage = document.getElementById("imageViewerImage");
@@ -165,6 +165,7 @@ const STORAGE_CHANGE_LOG = "buzmap_change_log_v1";
 const STORAGE_LOOT_CATALOG = "buzmap_loot_catalog_v1";
 const STORAGE_PENDING_CATEGORY_CONFIG = "buzmap_pending_category_config_v1";
 const STORAGE_LOCAL_CATEGORY_RECOVERY = "buzmap_local_category_recovery_v1";
+const STORAGE_GUEST_CONTINUE = "buzmap_guest_continue_v1";
 
 const ASSET_VERSION = "2026-12-16-14";
 const POINTS_URL = `points.json?v=${ASSET_VERSION}`;
@@ -185,6 +186,7 @@ let currentRole = null;
 let editorAuthorized = false;
 let mapApproved = false;
 let mapAccessStatus = "pending";
+let guestContinuedThisSession = false;
 let isAdmin = false;
 let cloudReady = false;
 let cloudSaveTimer = null;
@@ -2326,11 +2328,18 @@ function updateAccountUI() {
 }
 
 function updateAuthGate() {
-  if ($authGate) {
-    $authGate.hidden = true;
-    $authGate.setAttribute("aria-hidden", "true");
+  if (currentUser) {
+    guestContinuedThisSession = false;
+    try { sessionStorage.removeItem(STORAGE_GUEST_CONTINUE); } catch {}
   }
-  if ($layout) $layout.inert = false;
+  let guestContinued = guestContinuedThisSession;
+  try { guestContinued ||= sessionStorage.getItem(STORAGE_GUEST_CONTINUE) === "1"; } catch {}
+  const showWelcome = !currentUser && !guestContinued;
+  if ($authGate) {
+    $authGate.hidden = !showWelcome;
+    $authGate.setAttribute("aria-hidden", String(!showWelcome));
+  }
+  if ($layout) $layout.inert = showWelcome;
 }
 
 async function refreshCurrentUser(user, enterEditor = false) {
@@ -3709,9 +3718,15 @@ $authGateLogin?.addEventListener("click", () => {
   if (currentUser) void refreshCurrentUser(currentUser, false);
   else openAuthModal("login");
 });
-$authGateLogout?.addEventListener("click", async () => {
-  const { error } = await supabaseClient.auth.signOut();
-  if (error) alert(`Не удалось выйти: ${error.message}`);
+$authGateGuest?.addEventListener("click", () => {
+  guestContinuedThisSession = true;
+  try { sessionStorage.setItem(STORAGE_GUEST_CONTINUE, "1"); } catch {}
+  updateAuthGate();
+});
+$authGateBenefitsToggle?.addEventListener("click", () => {
+  const expanded = $authGateBenefitsToggle.getAttribute("aria-expanded") !== "true";
+  $authGateBenefitsToggle.setAttribute("aria-expanded", String(expanded));
+  if ($authGateBenefits) $authGateBenefits.hidden = !expanded;
 });
 $undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
 window.addEventListener("keydown", event => {

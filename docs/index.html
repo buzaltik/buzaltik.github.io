@@ -8,10 +8,10 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-17-15" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-17-16" />
 </head>
 <body>
-  <div class="layout">
+  <div class="layout" inert>
     <main class="mapWrap">
       <div id="map"></div>
       <a class="watermark" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль Buzalt в Discord"><span>an independent field guide</span><b>powered by Buzalt</b></a>
@@ -100,19 +100,29 @@
     </aside>
   </div>
 
-  <section id="authGate" class="authGate" aria-live="polite" hidden>
+  <section id="authGate" class="authGate" aria-live="polite" aria-hidden="false">
     <div class="authGate__card">
       <div class="authGate__mark" aria-hidden="true">П</div>
-      <div class="authGate__eyebrow">ПУТЕВОЙ АТЛАС · ДОСТУП ПО АККАУНТУ</div>
+      <div class="authGate__eyebrow">ПУТЕВОЙ АТЛАС · КАРТА AFTERDARK</div>
       <h1>Карта для игроков AfterDark</h1>
       <p>Путевой Атлас создан Buzalt для игроков сервера AfterDark. На карте отмечены ресурсы, рейдеры и другие точки, полезные для игры на сервере.</p>
       <div class="authGate__actions">
-        <button id="authGateSignup" class="btn" type="button">Создать аккаунт</button>
-        <button id="authGateLogin" class="btn btn--ghost" type="button">У меня уже есть аккаунт</button>
-        <button id="authGateLogout" class="btn btn--ghost" type="button" hidden>Выйти</button>
-        <a id="authGateDiscord" class="btn btn--ghost authGate__discord" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer" hidden>Написать Buzalt в Discord</a>
+        <div class="authGate__registerRow">
+          <button id="authGateSignup" class="btn" type="button">Создать аккаунт</button>
+          <button id="authGateBenefitsToggle" class="btn btn--ghost" type="button" aria-expanded="false" aria-controls="authGateBenefits">Зачем аккаунт?</button>
+        </div>
+        <div id="authGateBenefits" class="authGate__benefits" hidden>
+          <strong>С аккаунтом ты сможешь:</strong>
+          <ul>
+            <li>сохранять свои наборы категорий и быстро включать нужные метки;</li>
+            <li>предлагать новые точки, переносы и исправления, а также сообщать о проблемах.</li>
+          </ul>
+          <span>Предложения появятся после подтверждения почты и одобрения доступа владельцем. Смотреть карту и искать места можно и без регистрации.</span>
+        </div>
+        <button id="authGateLogin" class="btn btn--ghost" type="button">Войти в аккаунт</button>
+        <button id="authGateGuest" class="authGate__guest" type="button">Продолжить как гость</button>
       </div>
-      <div id="authGateStatus" class="authGate__status">После регистрации подтвердите почту по ссылке из письма.</div>
+      <div class="authGate__status">Без аккаунта доступны карта, поиск и фильтры.</div>
       <div class="authGate__credit">powered by Buzalt</div>
     </div>
   </section>
@@ -168,6 +178,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-17-26"></script>
+  <script src="./app.js?v=2026-12-17-27"></script>
 </body>
 </html>
