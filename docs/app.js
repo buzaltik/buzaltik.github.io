@@ -36,6 +36,8 @@ const $markerMenuFoot = document.getElementById("markerMenuFoot");
 const $pointMenuActions = document.getElementById("pointMenuActions");
 const $pointMenuEdit = document.getElementById("pointMenuEdit");
 const $pointMenuDelete = document.getElementById("pointMenuDelete");
+const $pointMenuSuggestEdit = document.getElementById("pointMenuSuggestEdit");
+const $pointMenuReport = document.getElementById("pointMenuReport");
 
 const $clearCatsBtn = document.getElementById("clearCatsBtn");
 const $checkCatsBtn = document.getElementById("checkCatsBtn");
@@ -59,6 +61,8 @@ const $adminToggle = document.getElementById("adminToggle");
 const $authButton = document.getElementById("authButton");
 const $registrationBell = document.getElementById("registrationBell");
 const $registrationBellCount = document.getElementById("registrationBellCount");
+const $proposalBell = document.getElementById("proposalBell");
+const $proposalBellCount = document.getElementById("proposalBellCount");
 const $changeJournalTopBtn = document.getElementById("changeJournalTopBtn");
 const $addCategoryBtn = document.getElementById("addCategoryBtn");
 const $exportBtn = document.getElementById("exportBtn");
@@ -112,6 +116,7 @@ const supabaseClient = window.supabase?.createClient && SUPABASE_URL && SUPABASE
   ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
   : null;
 const ASSET_BUCKET = "map-assets";
+const PROPOSAL_BUCKET = "map-proposal-attachments";
 let currentUser = null;
 let currentRole = null;
 let editorAuthorized = false;
@@ -125,6 +130,9 @@ let cloudSaveAgain = false;
 let realtimeChannel = null;
 let realtimeUserId = null;
 let pendingRegistrationCount = 0;
+let pendingProposalCount = 0;
+let activeProposalView = "";
+let proposalRenderGeneration = 0;
 let initialMapState = null;
 const dirtyAssetKeys = new Set();
 let supabaseSetupError = false;
@@ -136,6 +144,7 @@ let collapsedCategoryFolders = new Set();
 let pendingPoint = null;
 let pendingMarkerId = null;
 let markerMenuQuery = "";
+let markerMenuMode = "place";
 let categoryPresets = [];
 const markerMoveHistory = [];
 let changeLog = [];
@@ -812,6 +821,13 @@ function syncRealtimeSubscriptions() {
   };
   if (currentRole !== "owner") accessChanges.filter = `user_id=eq.${currentUser.id}`;
 
+  const proposalChanges = {
+    event: "*",
+    schema: "public",
+    table: "map_proposals"
+  };
+  if (currentRole !== "owner") proposalChanges.filter = `user_id=eq.${currentUser.id}`;
+
   realtimeChannel = supabaseClient.channel(`map-live-${currentUser.id}`)
     .on("postgres_changes", {
       event: "*",
@@ -825,6 +841,12 @@ function syncRealtimeSubscriptions() {
     .on("postgres_changes", accessChanges, () => {
       if (currentRole === "owner") void refreshPendingRegistrationCount();
       else if (currentUser) void refreshCurrentUser(currentUser, false);
+    })
+    .on("postgres_changes", proposalChanges, () => {
+      if (currentRole === "owner") void refreshPendingProposalCount();
+      if (activeProposalView && $modal?.getAttribute("aria-hidden") === "false") {
+        void renderProposalModal(activeProposalView);
+      }
     })
     .on("postgres_changes", {
       event: "*",
@@ -855,6 +877,33 @@ function renderRegistrationBellCount() {
       ? `Ожидают подтверждения регистрации: ${count}`
       : "Новых регистраций нет");
   }
+}
+
+function renderProposalBellCount() {
+  const count = Math.max(0, pendingProposalCount);
+  if ($proposalBellCount) {
+    $proposalBellCount.textContent = count > 99 ? "99+" : String(count);
+    $proposalBellCount.hidden = count === 0;
+  }
+  if ($proposalBell) {
+    $proposalBell.title = count ? `Новых предложений: ${count}` : "Новых предложений нет";
+    $proposalBell.setAttribute("aria-label", count ? `Предложения игроков: ${count}` : "Предложения игроков");
+  }
+}
+
+async function refreshPendingProposalCount() {
+  if (!supabaseClient || !currentUser || currentRole !== "owner") {
+    pendingProposalCount = 0;
+    renderProposalBellCount();
+    return;
+  }
+  const { data, error } = await supabaseClient.rpc("count_pending_map_proposals");
+  if (error) {
+    console.warn("Не удалось обновить число предложений:", error.message);
+    return;
+  }
+  pendingProposalCount = Number(data) || 0;
+  renderProposalBellCount();
 }
 
 async function refreshPendingRegistrationCount() {
@@ -1220,7 +1269,7 @@ function renderMarkerMenuCategories() {
       ? `<span class="markerChoice__icon"><img src="${esc(iconUrl)}" alt=""></span>`
       : `<span class="markerChoice__dot" style="--marker-color:${color}"></span>`;
     return `<button class="markerChoice" type="button" role="menuitem" data-place-category="${esc(cat)}">
-      ${markerIcon}<span class="markerChoice__copy"><b>${esc(getCategoryTitle(cat))}</b><small>${counts.get(cat) || 0} меток</small></span><span class="markerChoice__plus">+</span>
+      ${markerIcon}<span class="markerChoice__copy"><b>${esc(getCategoryTitle(cat))}</b><small>${counts.get(cat) || 0} меток</small></span><span class="markerChoice__plus">${markerMenuMode === "place" ? "+" : "→"}</span>
     </button>`;
   }).join("") || `<div class="markerMenu__empty">Категории не найдены</div>`;
 }
@@ -1241,7 +1290,8 @@ function positionMarkerMenu(event) {
 }
 
 function openMarkerMenu(event) {
-  if (!editorAuthorized || !isAdmin || !$markerMenu) return;
+  const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
+  if ((!editorAuthorized || !isAdmin) && !canPropose || !$markerMenu) return;
   const eventTarget = event.originalEvent?.target;
   const hitMarker = eventTarget && markersLayer.getLayers().find(layer => layer.getElement()?.contains(eventTarget));
   if (hitMarker) {
@@ -1251,9 +1301,12 @@ function openMarkerMenu(event) {
   event.originalEvent?.preventDefault();
   pendingMarkerId = null;
   pendingPoint = { x: event.latlng.lng, y: event.latlng.lat };
+  markerMenuMode = isAdmin ? "place" : "propose";
   markerMenuQuery = "";
-  if ($markerMenuTitle) $markerMenuTitle.textContent = "Выберите категорию";
-  if ($markerMenuFoot) $markerMenuFoot.textContent = "Нажмите на категорию, чтобы поставить метку";
+  if ($markerMenuTitle) $markerMenuTitle.textContent = markerMenuMode === "place" ? "Выберите категорию" : "Предложить новую метку";
+  if ($markerMenuFoot) $markerMenuFoot.textContent = markerMenuMode === "place"
+    ? "Нажмите на категорию, чтобы поставить метку"
+    : "Метка появится на карте только после одобрения владельцем";
   if ($markerMenuSearch) {
     $markerMenuSearch.hidden = false;
     $markerMenuSearch.value = "";
@@ -1266,16 +1319,23 @@ function openMarkerMenu(event) {
 }
 
 function openPointActionsMenu(event, point) {
-  if (!editorAuthorized || !isAdmin || !$markerMenu) return;
+  const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
+  if ((!editorAuthorized || !isAdmin) && !canPropose || !$markerMenu) return;
   event.originalEvent?.preventDefault();
   event.originalEvent?.stopPropagation();
   pendingPoint = null;
   pendingMarkerId = point.id;
   if ($markerMenuTitle) $markerMenuTitle.textContent = point.name || getCategoryTitle(point.category);
-  if ($markerMenuFoot) $markerMenuFoot.textContent = "Действие применится к выбранной метке";
+  if ($markerMenuFoot) $markerMenuFoot.textContent = isAdmin
+    ? "Действие применится к выбранной метке"
+    : "Выберите, что отправить владельцу на рассмотрение";
   if ($markerMenuSearch) $markerMenuSearch.hidden = true;
   if ($markerMenuCategories) $markerMenuCategories.hidden = true;
   if ($pointMenuActions) $pointMenuActions.hidden = false;
+  if ($pointMenuEdit) $pointMenuEdit.hidden = !isAdmin;
+  if ($pointMenuDelete) $pointMenuDelete.hidden = !isAdmin;
+  if ($pointMenuSuggestEdit) $pointMenuSuggestEdit.hidden = isAdmin;
+  if ($pointMenuReport) $pointMenuReport.hidden = isAdmin;
   positionMarkerMenu(event);
 }
 
@@ -1351,11 +1411,13 @@ function applyFiltersAndRender() {
     const title = p.name || getCategoryTitle(p.category) || p.category;
     const description = String(p.desc || "").split(/\r?\n/).map(esc).join("<br>");
     const descriptionImage = p.descriptionImage ? (assetCache.get(p.descriptionImage) || p.descriptionImage) : "";
+    const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
     const popupHtml = `
       <b>${esc(title)}</b>
       ${description ? `<div class="popupDescription">${description}</div>` : ""}
       ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
       ${isAdmin ? `<hr style="opacity:.2"><button data-edit-point="${esc(p.id)}" style="padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;">Редактировать</button>` : ""}
+      ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Пожаловаться на метку</button></div>` : ""}
     `;
     m.bindPopup(popupHtml, {
       maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
@@ -1365,13 +1427,22 @@ function applyFiltersAndRender() {
       keepInView: true
     });
     m.on("popupopen", event => {
-      const image = event.popup.getElement()?.querySelector(".popupDescriptionImage");
-      if (!image) return;
-      image.tabIndex = 0;
-      image.setAttribute("role", "button");
-      image.setAttribute("aria-label", `Увеличить изображение: ${image.alt || "картинка к метке"}`);
-      image.title = "Открыть в крупном размере";
-      if (!image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
+      const popupElement = event.popup.getElement();
+      const image = popupElement?.querySelector(".popupDescriptionImage");
+      if (image) {
+        image.tabIndex = 0;
+        image.setAttribute("role", "button");
+        image.setAttribute("aria-label", `Увеличить изображение: ${image.alt || "картинка к метке"}`);
+        image.title = "Открыть в крупном размере";
+        if (!image.complete) image.addEventListener("load", () => event.popup.update(), { once: true });
+      }
+      popupElement?.querySelectorAll("button[data-point-proposal]").forEach(button => {
+        button.addEventListener("click", clickEvent => {
+          clickEvent.preventDefault();
+          const kind = button.getAttribute("data-point-proposal");
+          if (kind === "edit" || kind === "report") openProposalForm(kind, { point: p });
+        });
+      });
     });
 
     if (isAdmin) {
@@ -1504,6 +1575,8 @@ $search?.addEventListener("input", (e) => {
 
 function openModal(title, html) {
   if (!$modal || !$modalBody || !$modalTitle) return;
+  proposalRenderGeneration++;
+  activeProposalView = "";
   $modalTitle.textContent = title;
   $modalBody.innerHTML = html;
   $modal.setAttribute("aria-hidden", "false");
@@ -1511,6 +1584,8 @@ function openModal(title, html) {
 
 function closeModal() {
   if (!$modal) return;
+  proposalRenderGeneration++;
+  activeProposalView = "";
   $modal.setAttribute("aria-hidden", "true");
   if ($modalBody) $modalBody.innerHTML = "";
 }
@@ -1544,9 +1619,12 @@ $imageViewer?.addEventListener("click", event => {
 function updateAccountUI() {
   if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
   if ($registrationBell) $registrationBell.hidden = !(currentUser && currentRole === "owner");
+  if ($proposalBell) $proposalBell.hidden = !(currentUser && currentRole === "owner");
   if (!(currentUser && currentRole === "owner")) {
     pendingRegistrationCount = 0;
     renderRegistrationBellCount();
+    pendingProposalCount = 0;
+    renderProposalBellCount();
   }
   if ($changeJournalTopBtn) $changeJournalTopBtn.hidden = !editorAuthorized;
   if (!editorAuthorized) closeChangeJournalPanel();
@@ -1566,7 +1644,7 @@ function updateAccountUI() {
   if ($backupExportBtn) $backupExportBtn.disabled = !(editorAuthorized && isAdmin);
   if ($backupImportBtn) $backupImportBtn.disabled = !(editorAuthorized && isAdmin);
   if (supabaseSetupError) setSyncStatus("Проверьте настройку Supabase и выполните setup.sql", true);
-  else if (currentUser && !editorAuthorized) setSyncStatus("Вы вошли как зритель. Владелец может выдать доступ к правкам.");
+  else if (currentUser && !editorAuthorized) setSyncStatus("Вы вошли как зритель. Можно предлагать правки на проверку владельцу.");
   else if (!currentUser) setSyncStatus("Просмотр открыт всем. Для правок войдите в аккаунт.");
   else if (editorAuthorized && !cloudSaveInFlight) setSyncStatus("У вас есть доступ к общей карте");
 }
@@ -1632,6 +1710,7 @@ async function refreshCurrentUser(user, enterEditor = false) {
     editorAuthorized = mapApproved && (currentRole === "owner" || currentRole === "editor");
     syncRealtimeSubscriptions();
     void refreshPendingRegistrationCount();
+    void refreshPendingProposalCount();
   }
   if (cloudReady) setAdmin(!!(enterEditor && editorAuthorized));
   updateAuthGate();
@@ -1923,16 +2002,338 @@ function renderChangeJournalPanel() {
   });
 }
 
+function proposalKindTitle(kind) {
+  return kind === "add" ? "Новая метка" : kind === "edit" ? "Исправление метки" : "Жалоба на метку";
+}
+
+function proposalStatusTitle(status, kind) {
+  if (status === "approved") return kind === "report" ? "Рассмотрена" : "Принято";
+  if (status === "rejected") return "Отклонено";
+  return "Ожидает решения";
+}
+
+function proposalStatusClass(status) {
+  return status === "approved" ? "proposalStatus--approved" : status === "rejected" ? "proposalStatus--rejected" : "";
+}
+
+function proposalDateLabel(value) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime())
+    ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(date)
+    : "дата неизвестна";
+}
+
+function proposalCategoryOptions(selected = "") {
+  const categories = [...new Set([
+    ...categoryOrder,
+    ...rawPoints.map(point => point.category),
+    ...Object.keys(categoryMeta)
+  ])].filter(category => category && category !== "other");
+  return categories.map(category => `<option value="${esc(category)}" ${category === selected ? "selected" : ""}>${esc(getCategoryTitle(category))}</option>`).join("");
+}
+
+function openProposalForm(kind, { point = null, coordinates = null, category = "" } = {}) {
+  if (!currentUser || !mapApproved || editorAuthorized) return;
+  if (!["add", "edit", "report"].includes(kind)) return;
+  if ((kind === "edit" || kind === "report") && !point) return;
+
+  const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить исправление" : "Пожаловаться на метку";
+  const isPointProposal = kind !== "report";
+  const defaultCategory = category || point?.category || categoryOrder[0] || "building";
+  const currentImage = point?.descriptionImage ? (assetCache.get(point.descriptionImage) || point.descriptionImage) : "";
+  openModal(title, `
+    <div class="proposalFormHint">Ваше предложение увидит владелец карты. Оно не появится на общей карте, пока владелец его не одобрит.</div>
+    ${kind === "edit" && currentImage ? `<div class="helpText">Текущая картинка описания останется, если вы не приложите новую.</div><img class="imagePreview" src="${esc(currentImage)}" alt="Текущая картинка метки">` : ""}
+    ${isPointProposal ? `
+      <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(kind === "edit" ? point.name : getCategoryTitle(defaultCategory))}" placeholder="Например: Улей" required></div>
+      <div class="formRow"><label for="proposalCategory">Категория</label><select class="field" id="proposalCategory">${proposalCategoryOptions(defaultCategory)}</select></div>
+      ${kind === "edit" ? `<div class="formGrid proposalCoordinates"><div><label for="proposalX">Положение на карте · X</label><input class="field" id="proposalX" type="number" min="0" max="3734" step="0.01" value="${Number(point.x).toFixed(2)}" required></div><div><label for="proposalY">Положение на карте · Y</label><input class="field" id="proposalY" type="number" min="0" max="5600" step="0.01" value="${Number(point.y).toFixed(2)}" required></div></div><div class="fileHelp">Измените эти значения, если предлагаете перенести метку.</div>` : ""}
+    ` : ""}
+    <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(kind === "edit" ? point.desc : "")}</textarea></div>
+    <div class="formRow"><label for="proposalImage">${kind === "report" ? "Скриншот к жалобе" : "Картинка к описанию"}</label><input class="field" id="proposalImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"><div class="fileHelp" id="proposalImageHelp">Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.</div><img id="proposalImagePreview" class="proposalAttachmentPreview" alt="Предпросмотр вложения" hidden></div>
+    <div id="proposalFormNotice" class="proposalNotice" role="status" aria-live="polite"></div>
+    <div class="formActions"><button class="btn" type="button" id="proposalSubmitBtn">Отправить владельцу</button><button class="btn btn--ghost" type="button" data-close>Отмена</button></div>
+  `);
+
+  let attachedFile = null;
+  let previewUrl = "";
+  const fileInput = document.getElementById("proposalImage");
+  const preview = document.getElementById("proposalImagePreview");
+  fileInput?.addEventListener("change", () => {
+    attachedFile = fileInput.files?.[0] || null;
+    const help = document.getElementById("proposalImageHelp");
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = "";
+    if (!attachedFile) {
+      preview.hidden = true;
+      preview.removeAttribute("src");
+      if (help) help.textContent = "Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.";
+      return;
+    }
+    const allowed = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
+    if (!allowed.has(attachedFile.type) || attachedFile.size > 6 * 1024 * 1024) {
+      attachedFile = null;
+      fileInput.value = "";
+      if (help) help.textContent = "Выберите PNG, JPG, WEBP, GIF или AVIF размером не больше 6 МБ.";
+      preview.hidden = true;
+      return;
+    }
+    previewUrl = URL.createObjectURL(attachedFile);
+    preview.src = previewUrl;
+    preview.hidden = false;
+    if (help) help.textContent = `${attachedFile.name} · ${(attachedFile.size / 1024 / 1024).toFixed(1)} МБ`;
+  });
+
+  document.getElementById("proposalSubmitBtn")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    const notice = document.getElementById("proposalFormNotice");
+    const setNotice = (message, failed = false) => {
+      if (!notice) return;
+      notice.textContent = message;
+      notice.classList.toggle("proposalNotice--error", failed);
+    };
+    if (!currentUser || !mapApproved || editorAuthorized) return setNotice("Сейчас этот аккаунт не может отправлять предложения.", true);
+    const description = String(document.getElementById("proposalDescription")?.value || "").trim();
+    const name = isPointProposal ? String(document.getElementById("proposalName")?.value || "").trim() : "";
+    const selectedCategory = isPointProposal ? String(document.getElementById("proposalCategory")?.value || "").trim() : null;
+    const proposedX = kind === "add" ? Number(coordinates?.x) : kind === "edit" ? Number(document.getElementById("proposalX")?.value) : null;
+    const proposedY = kind === "add" ? Number(coordinates?.y) : kind === "edit" ? Number(document.getElementById("proposalY")?.value) : null;
+    if (kind === "report" && !description) return setNotice("Опишите, что нужно проверить.", true);
+    if (isPointProposal && !name) return setNotice("Укажите название метки.", true);
+    if (isPointProposal && !selectedCategory) return setNotice("Выберите категорию.", true);
+    if (kind !== "report" && (!Number.isFinite(proposedX) || proposedX < 0 || proposedX > 3734 || !Number.isFinite(proposedY) || proposedY < 0 || proposedY > 5600)) return setNotice("Положение должно оставаться внутри карты.", true);
+
+    button.disabled = true;
+    setNotice("Отправляю предложение…");
+    const proposalId = crypto.randomUUID();
+    let attachmentPath = null;
+    try {
+      if (attachedFile) {
+        const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" })[attachedFile.type];
+        attachmentPath = `${currentUser.id}/${proposalId}.${extension}`;
+        const { error: uploadError } = await supabaseClient.storage.from(PROPOSAL_BUCKET).upload(attachmentPath, attachedFile, {
+          upsert: false,
+          contentType: attachedFile.type
+        });
+        if (uploadError) throw uploadError;
+      }
+      const { error } = await supabaseClient.from("map_proposals").insert({
+        id: proposalId,
+        user_id: currentUser.id,
+        kind,
+        point_id: point ? String(point.id) : null,
+        x: proposedX,
+        y: proposedY,
+        category: selectedCategory,
+        name: name || null,
+        description,
+        attachment_path: attachmentPath
+      });
+      if (error) {
+        if (attachmentPath) await supabaseClient.storage.from(PROPOSAL_BUCKET).remove([attachmentPath]);
+        throw error;
+      }
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      closeModal();
+      openModal("Предложение отправлено", `<div class="proposalEmpty">Спасибо! Владелец рассмотрит предложение. Изменение появится на карте только после одобрения.</div><div class="formActions"><button class="btn" type="button" id="proposalDoneBtn">Готово</button></div>`);
+      document.getElementById("proposalDoneBtn")?.addEventListener("click", closeModal);
+      void refreshPendingProposalCount();
+    } catch (error) {
+      console.error("Не удалось отправить предложение:", error);
+      setNotice(`Не удалось отправить предложение: ${error.message || "проверьте подключение"}`, true);
+      button.disabled = false;
+    }
+  });
+}
+
+async function renderProposalModal(view) {
+  if (!currentUser || !mapApproved) return;
+  if (view === "inbox" && currentRole !== "owner") return;
+  const ownerView = view === "inbox";
+  openModal(ownerView ? "Предложения игроков" : "Мои предложения", `<div class="proposalEmpty">Загружаю предложения…</div>`);
+  activeProposalView = view;
+  const generation = proposalRenderGeneration;
+  const { data, error } = await supabaseClient.rpc("list_map_proposals", { p_pending_only: false });
+  if (generation !== proposalRenderGeneration) return;
+  if (error) {
+    $modalBody.innerHTML = `<div class="helpText">Не удалось загрузить предложения.</div><div class="helpText hint--error">${esc(error.message)}. Выполните SQL-обновление из <code>supabase/migrations/20261217_registration_notifications.sql</code>.</div>`;
+    return;
+  }
+  const proposals = Array.isArray(data) ? data : [];
+  const signedUrls = new Map();
+  await Promise.all(proposals.filter(proposal => proposal.attachment_path).map(async proposal => {
+    const { data: signed, error: signedError } = await supabaseClient.storage.from(PROPOSAL_BUCKET).createSignedUrl(proposal.attachment_path, 600);
+    if (!signedError && signed?.signedUrl) signedUrls.set(proposal.id, signed.signedUrl);
+  }));
+  if (generation !== proposalRenderGeneration) return;
+
+  const cards = proposals.map(proposal => {
+    const point = proposal.point_id ? rawPoints.find(item => String(item.id) === String(proposal.point_id)) : null;
+    const categoryTitle = proposal.category ? getCategoryTitle(proposal.category) : "";
+    const status = proposal.status || "pending";
+    const isPending = status === "pending";
+    let detail = "";
+    if (proposal.kind === "add") {
+      detail = `<div><strong>Новая метка:</strong> ${esc(proposal.name || categoryTitle || "Без названия")} · ${esc(categoryTitle)}</div><div><strong>Место:</strong> X ${Number(proposal.x).toFixed(2)} · Y ${Number(proposal.y).toFixed(2)}</div>`;
+    } else if (proposal.kind === "edit") {
+      const currentLabel = point ? `${point.name || getCategoryTitle(point.category)} · ${getCategoryTitle(point.category)}` : "Точка больше не найдена";
+      detail = `<div><strong>Метка:</strong> ${esc(currentLabel)}</div><div><strong>Положение:</strong> X ${point ? Number(point.x).toFixed(2) : "—"}, Y ${point ? Number(point.y).toFixed(2) : "—"} → X ${Number(proposal.x).toFixed(2)}, Y ${Number(proposal.y).toFixed(2)}</div><div class="proposalDiff"><div class="proposalDiff__current">Сейчас: ${esc(point?.desc || "описание пустое")}</div><div class="proposalDiff__new">Предлагается: ${esc(proposal.name || "Без названия")} · ${esc(categoryTitle)} — ${esc(proposal.description || "описание без изменений")}</div></div>`;
+    } else {
+      detail = `<div><strong>Метка:</strong> ${esc(point ? (point.name || getCategoryTitle(point.category)) : "Точка больше не найдена")}</div><div><strong>Описание проблемы:</strong><br>${esc(proposal.description || "").replace(/\r?\n/g, "<br>")}</div>`;
+    }
+    const attachment = signedUrls.get(proposal.id);
+    const imageHtml = attachment ? `<img class="proposalCard__image popupDescriptionImage" src="${esc(attachment)}" alt="Вложение к предложению">` : "";
+    const actions = ownerView && isPending ? `<div class="proposalCard__actions">
+      ${proposal.kind === "report"
+        ? `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}">Отметить рассмотренной</button>`
+        : `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}" ${proposal.kind === "edit" && !point ? "disabled" : ""}>Принять и внести</button>`}
+      <button class="btn btn--ghost danger" type="button" data-proposal-review="rejected" data-proposal-id="${esc(proposal.id)}">Отклонить</button>
+    </div>` : "";
+    return `<article class="proposalCard">
+      <div class="proposalCard__head"><div><div class="proposalCard__title">${esc(proposalKindTitle(proposal.kind))}</div><div class="proposalCard__meta">${ownerView ? `${esc(proposal.user_email || "Аккаунт")} · ` : ""}${esc(proposalDateLabel(proposal.created_at))}</div></div><span class="proposalStatus ${proposalStatusClass(status)}">${esc(proposalStatusTitle(status, proposal.kind))}</span></div>
+      <div class="proposalCard__body">${detail}${proposal.kind !== "report" && proposal.description ? `<div><strong>Описание:</strong><br>${esc(proposal.description).replace(/\r?\n/g, "<br>")}</div>` : ""}${proposal.review_note ? `<div><strong>Комментарий владельца:</strong><br>${esc(proposal.review_note).replace(/\r?\n/g, "<br>")}</div>` : ""}${imageHtml}</div>${actions}
+    </article>`;
+  }).join("");
+  openModal(ownerView ? "Предложения игроков" : "Мои предложения", `
+    <div class="helpText">${ownerView ? `Всего заявок: ${proposals.length}. Принятие новой или изменённой метки внесёт её в общую карту; жалоба только отмечается как рассмотренная.` : `Отправлено предложений: ${proposals.length}. Их статус обновляется, когда владелец принимает решение.`}</div>
+    <div class="proposalList" style="margin-top:12px">${cards || `<div class="proposalEmpty">${ownerView ? "Предложений пока нет." : "Вы ещё не отправляли предложений."}</div>`}</div>
+    <div class="formActions"><button class="btn btn--ghost" type="button" id="proposalRefreshBtn">Обновить</button><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
+  `);
+  activeProposalView = view;
+  document.getElementById("proposalRefreshBtn")?.addEventListener("click", () => { void renderProposalModal(view); });
+  $modalBody?.querySelectorAll("button[data-proposal-review]").forEach(button => {
+    button.addEventListener("click", () => {
+      const proposal = proposals.find(item => String(item.id) === button.getAttribute("data-proposal-id"));
+      const status = button.getAttribute("data-proposal-review");
+      if (proposal && (status === "approved" || status === "rejected")) void reviewMapProposal(proposal, status, button);
+    });
+  });
+}
+
+async function publishProposalImage(proposal) {
+  if (!proposal.attachment_path) return null;
+  const { data, error } = await supabaseClient.storage.from(PROPOSAL_BUCKET).download(proposal.attachment_path);
+  if (error) throw error;
+  if (!data?.type?.startsWith("image/")) throw new Error("Вложение не является изображением");
+  const key = `custom-description:${crypto.randomUUID()}`;
+  const path = cloudAssetPath(key);
+  const { error: uploadError } = await supabaseClient.storage.from(ASSET_BUCKET).upload(path, data, {
+    upsert: false,
+    contentType: data.type
+  });
+  if (uploadError) throw uploadError;
+  const { data: publicData } = supabaseClient.storage.from(ASSET_BUCKET).getPublicUrl(path);
+  assetCache.set(key, publicData.publicUrl);
+  return key;
+}
+
+async function reviewMapProposal(proposal, status, button) {
+  if (currentRole !== "owner" || !editorAuthorized) return;
+  const approving = status === "approved";
+  const actionText = proposal.kind === "report" ? "отметить жалобу как рассмотренную" : "принять предложение и внести изменение в общую карту";
+  if (!confirm(approving ? `Вы уверены, что хотите ${actionText}?` : "Вы уверены, что хотите отклонить это предложение?")) return;
+  const reviewNote = approving ? null : prompt("Комментарий автору (необязательно):");
+  if (!approving && reviewNote === null) return;
+  if (button) button.disabled = true;
+  let previousPoints = null;
+  let previousLog = null;
+  let previousCategoryOrder = null;
+  let previousEnabledCategories = null;
+  try {
+    let payload = null;
+    if (approving && proposal.kind !== "report") {
+      if (!cloudReady || !Array.isArray(rawPoints)) throw new Error("Общая карта ещё не загружена. Обновите страницу и попробуйте снова.");
+      if (proposal.kind === "edit" && !rawPoints.some(item => String(item.id) === String(proposal.point_id))) {
+        throw new Error("Этой метки больше нет на карте; предложение нельзя применить.");
+      }
+      previousPoints = JSON.parse(JSON.stringify(rawPoints));
+      previousCategoryOrder = [...categoryOrder];
+      previousEnabledCategories = [...enabledCategories];
+      recordPointChanges();
+      previousLog = JSON.parse(JSON.stringify(changeLog));
+      const previousNewestChangeId = changeLog[0]?.id || "";
+      const before = snapshotPointList();
+      const descriptionImage = proposal.attachment_path ? await publishProposalImage(proposal) : null;
+      let acceptedPoint;
+      if (proposal.kind === "add") {
+        acceptedPoint = {
+          id: crypto.randomUUID(),
+          name: proposal.name || getCategoryTitle(proposal.category),
+          desc: proposal.description || "",
+          category: proposal.category || "building",
+          descriptionImage,
+          x: Number(proposal.x),
+          y: Number(proposal.y)
+        };
+        rawPoints.push(acceptedPoint);
+        enabledCategories.add(acceptedPoint.category);
+        if (!categoryOrder.includes(acceptedPoint.category)) categoryOrder.push(acceptedPoint.category);
+      } else {
+        acceptedPoint = rawPoints.find(item => String(item.id) === String(proposal.point_id));
+        acceptedPoint.name = proposal.name || acceptedPoint.name;
+        acceptedPoint.category = proposal.category || acceptedPoint.category;
+        acceptedPoint.desc = proposal.description || "";
+        acceptedPoint.x = Number(proposal.x);
+        acceptedPoint.y = Number(proposal.y);
+        if (descriptionImage) acceptedPoint.descriptionImage = descriptionImage;
+        enabledCategories.add(acceptedPoint.category);
+        if (!categoryOrder.includes(acceptedPoint.category)) categoryOrder.push(acceptedPoint.category);
+      }
+      pointJournalSnapshot = before;
+      recordPointChanges();
+      if (!changeLog[0] || changeLog[0].id === previousNewestChangeId) {
+        throw new Error("В предложении нет изменений относительно текущей метки.");
+      }
+      if (changeLog[0]) {
+        changeLog[0].actor = `По предложению ${proposal.user_email || "игрока"}`;
+        changeLog[0].details = `${changeLog[0].details} · предложение игрока`;
+      }
+      payload = { point: JSON.parse(JSON.stringify(acceptedPoint)), change: JSON.parse(JSON.stringify(changeLog[0])) };
+    }
+    const { error } = await supabaseClient.rpc("review_map_proposal", {
+      p_proposal_id: proposal.id,
+      p_status: status,
+      p_map_payload: payload,
+      p_review_note: reviewNote?.trim() || null
+    });
+    if (error) throw error;
+    if (payload) {
+      await loadApprovedMapState();
+      setSyncStatus("Предложение принято, общая карта сохранена");
+    }
+    await refreshPendingProposalCount();
+    await renderProposalModal("inbox");
+  } catch (error) {
+    if (previousPoints) {
+      rawPoints = preparePoints(previousPoints);
+      changeLog = previousLog || [];
+      if (previousCategoryOrder) categoryOrder = previousCategoryOrder;
+      enabledCategories.clear();
+      for (const category of previousEnabledCategories || []) enabledCategories.add(category);
+      capturePointJournalBaseline();
+      buildCategories(rawPoints);
+      applyFiltersAndRender();
+    }
+    console.error("Не удалось обработать предложение:", error);
+    alert(`Не удалось обработать предложение: ${error.message || "проверьте подключение"}`);
+    if (button?.isConnected) button.disabled = false;
+  }
+}
+
 function openAccountModal() {
   if (!currentUser) return openAuthModal("login");
   const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Просмотр карты";
   openModal("Аккаунт", `
     <div class="accountSummary"><strong>${esc(currentUser.email || "Аккаунт")}</strong><span>${esc(roleText)}</span></div>
-    ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">Для изменений попросите владельца добавить эту почту в список редакторов.</div>` : ""}
+    ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора.</div>` : ""}
+    ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
+    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
     ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
+  document.getElementById("myProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("mine"); });
+  document.getElementById("playerProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("inbox"); });
   document.getElementById("registrationApprovalBtn")?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
   document.getElementById("registeredAccountsBtn")?.addEventListener("click", () => { void openEditorAccessModal("accounts"); });
   document.getElementById("openChangeJournalBtn")?.addEventListener("click", openChangeJournalPanel);
@@ -1946,6 +2347,8 @@ function openAccountModal() {
     else closeModal();
   });
 }
+
+$proposalBell?.addEventListener("click", () => { void renderProposalModal("inbox"); });
 
 async function openEditorAccessModal(view = "registrations") {
   if (currentRole !== "owner") return;
@@ -2071,12 +2474,23 @@ $markerMenuCategories?.addEventListener("click", event => {
   const point = pendingPoint;
   const category = button.getAttribute("data-place-category") || "building";
   closeMarkerMenu();
-  createPointAt(point.x, point.y, category);
+  if (markerMenuMode === "place" && isAdmin) createPointAt(point.x, point.y, category);
+  else openProposalForm("add", { coordinates: point, category });
 });
 $pointMenuEdit?.addEventListener("click", () => {
   const pointId = pendingMarkerId;
   closeMarkerMenu();
   if (pointId) openPointEditor(pointId);
+});
+$pointMenuSuggestEdit?.addEventListener("click", () => {
+  const point = rawPoints.find(item => String(item.id) === String(pendingMarkerId));
+  closeMarkerMenu();
+  if (point) openProposalForm("edit", { point });
+});
+$pointMenuReport?.addEventListener("click", () => {
+  const point = rawPoints.find(item => String(item.id) === String(pendingMarkerId));
+  closeMarkerMenu();
+  if (point) openProposalForm("report", { point });
 });
 $pointMenuDelete?.addEventListener("click", () => {
   const pointId = pendingMarkerId;

@@ -246,6 +246,43 @@ button{color:inherit}
 .imagePreview{display:block;max-width:130px;max-height:94px;object-fit:contain;margin-top:7px;border:1px solid #3b3047;border-radius:10px;background:#0d0b12}
 .danger{border-color:rgba(210,103,133,.48)!important;color:#e7a5b4!important}
 
+/* Community proposals */
+.proposalBell svg{width:20px;height:20px}
+.proposalFormHint{margin:-3px 0 12px;padding:10px 11px;border:1px solid rgba(154,104,232,.2);border-radius:11px;background:rgba(57,37,77,.18);color:#b6a8c7;font-size:10px;line-height:1.45}
+.proposalCoordinates{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:5px}
+.proposalCoordinates>div{display:grid;gap:6px;min-width:0}
+.proposalCoordinates input{margin-top:0}
+.proposalAttachmentPreview{display:block;max-width:min(100%,340px);max-height:210px;object-fit:contain;margin-top:8px;border:1px solid #3b3047;border-radius:11px;background:#0d0b12}
+.proposalList{display:grid;gap:11px}
+.proposalCard{padding:13px;border:1px solid #382d44;border-radius:14px;background:linear-gradient(145deg,rgba(31,24,41,.82),rgba(17,14,23,.9))}
+.proposalCard__head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px}
+.proposalCard__title{font-size:12px;font-weight:800;color:#efe7f8}
+.proposalCard__meta{margin-top:4px;color:#988ca5;font-size:9px;line-height:1.45}
+.proposalStatus{flex:0 0 auto;padding:4px 7px;border:1px solid #554267;border-radius:999px;background:#21182c;color:#cbb1eb;font-size:9px;font-weight:750}
+.proposalStatus--approved{border-color:rgba(87,165,129,.35);background:rgba(36,86,62,.2);color:#9ed8b2}
+.proposalStatus--rejected{border-color:rgba(210,103,133,.35);background:rgba(105,37,58,.18);color:#e8a4b4}
+.proposalCard__body{display:grid;gap:7px;color:#c5b9d1;font-size:10px;line-height:1.5}
+.proposalCard__body strong{color:#e2d5ee}
+.proposalCard__image{display:block;max-width:100%;max-height:min(42vh,330px);object-fit:contain;margin-top:3px;border:1px solid #40334d;border-radius:10px;background:#0a0810;cursor:zoom-in}
+.proposalCard__actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:7px;margin-top:11px;padding-top:10px;border-top:1px solid #302638}
+.proposalCard__actions .btn{min-height:31px}
+.proposalEmpty{padding:20px 12px;border:1px dashed #3b3047;border-radius:13px;color:#9e92ac;text-align:center;font-size:11px;line-height:1.5}
+.proposalNotice{min-height:16px;margin-top:9px;color:#b8a9c8;font-size:10px;line-height:1.45}
+.proposalNotice--error{color:#e7a5b4}
+.proposalDiff{padding:8px 9px;border-left:2px solid #8e60c5;border-radius:0 8px 8px 0;background:rgba(117,73,157,.1)}
+.proposalDiff__current{color:#8e829a}
+.proposalDiff__new{color:#e3d4f4}
+.popupProposalActions{display:grid;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12)}
+.popupProposalActions .btn{width:100%;text-align:left}
+
+@media(max-width:600px){
+  .proposalCard{padding:10px}
+  .proposalCard__head{gap:7px}
+  .proposalCard__actions{justify-content:stretch}
+  .proposalCard__actions .btn{flex:1}
+  .proposalCoordinates{gap:7px}
+}
+
 @media(max-width:900px){
   .topbar{grid-template-columns:auto minmax(220px,1fr) auto;gap:10px;padding:10px 12px}
   .topbarSearchBlock{grid-template-columns:minmax(0,1fr)}

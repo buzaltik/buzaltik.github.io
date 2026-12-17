@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-17-5" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-17-7" />
 </head>
 <body>
   <div class="layout">
@@ -38,6 +38,10 @@
           <span class="filterToggle__chevron" aria-hidden="true">⌄</span>
         </button>
         <button id="changeJournalTopBtn" class="btn journalTopButton" type="button" aria-expanded="false" aria-controls="changeJournalPanel" hidden title="Открыть журнал изменений"><span class="journalTopButton__icon" aria-hidden="true">◷</span><span>Журнал</span></button>
+        <button id="proposalBell" class="registrationBell proposalBell" type="button" aria-label="Предложения игроков" title="Предложения игроков" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H8l-4 3V5Zm4 4h8m-8 4h5" /></svg>
+          <span id="proposalBellCount" class="registrationBell__count" hidden>0</span>
+        </button>
         <button id="authButton" class="btn accountButton" type="button">Войти</button>
         <button id="registrationBell" class="registrationBell" type="button" aria-label="Ожидающие регистрации" title="Подтверждение регистрации" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
@@ -113,8 +117,10 @@
     <input id="markerMenuSearch" class="search markerMenu__search" type="search" placeholder="Найти категорию…" />
     <div id="markerMenuCategories" class="markerMenu__categories"></div>
     <div id="pointMenuActions" class="pointMenuActions" hidden>
-      <button id="pointMenuEdit" class="btn" type="button">Редактировать метку</button>
-      <button id="pointMenuDelete" class="btn danger" type="button">Удалить метку</button>
+      <button id="pointMenuEdit" class="btn" type="button" hidden>Редактировать метку</button>
+      <button id="pointMenuDelete" class="btn danger" type="button" hidden>Удалить метку</button>
+      <button id="pointMenuSuggestEdit" class="btn" type="button" hidden>Предложить исправление</button>
+      <button id="pointMenuReport" class="btn btn--ghost" type="button" hidden>Пожаловаться на метку</button>
     </div>
     <div id="markerMenuFoot" class="markerMenu__foot">Выберите категорию, чтобы поставить метку</div>
   </div>
@@ -152,6 +158,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-17-6"></script>
+  <script src="./app.js?v=2026-12-17-7"></script>
 </body>
 </html>
