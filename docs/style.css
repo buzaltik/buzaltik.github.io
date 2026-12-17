@@ -59,6 +59,23 @@ button{color:inherit}
 .resourceSuggestion b{font-size:11px}
 .resourceSuggestion small{color:#a99bb8;font-size:9px;line-height:1.4}
 .resourceSuggestionNote{padding:7px 10px 5px;color:#8f829d;font-size:8px;line-height:1.4}
+.lootChipList{display:flex;flex-wrap:wrap;gap:6px;min-height:34px;padding:2px 0}
+.lootChip{display:inline-flex;align-items:center;gap:7px;max-width:100%;padding:5px 6px 5px 9px;border:1px solid #554064;border-radius:999px;background:#21182b;color:#e3d4f1;font-size:11px}
+.lootChip b{overflow-wrap:anywhere;font-weight:650}
+.lootChip__remove{width:20px;height:20px;flex:0 0 20px;display:grid;place-items:center;padding:0;border:1px solid rgba(239,126,150,.25);border-radius:50%;background:rgba(125,40,61,.19);color:#ffc0ce;font-size:16px;line-height:1;cursor:pointer}
+.lootChip__remove:hover{border-color:#e8849b;background:rgba(150,47,72,.38)}
+.lootPickerEmpty{padding:8px 10px;color:#7f7489;font-size:10px}
+.lootPickerControl{display:flex;align-items:flex-start;gap:7px}
+.lootPickerEntry{position:relative;flex:1;min-width:0}
+.lootPickerEntry .field{height:39px}
+.lootAddButton{width:39px;height:39px;min-height:39px;flex:0 0 39px;padding:0;border-color:#654884;background:#2c1f3a;color:#e5d4ff;font-size:21px;line-height:1}
+.lootAddButton:hover{border-color:#a879e2;background:#3a2850}
+.lootEntrySuggestions{position:absolute;z-index:40;top:calc(100% + 5px);left:0;right:0;max-height:200px;overflow:auto;padding:5px;border:1px solid #493653;border-radius:10px;background:rgba(17,13,23,.99);box-shadow:0 12px 30px rgba(0,0,0,.55)}
+.lootEntrySuggestions[hidden]{display:none!important}
+.lootEntrySuggestion{width:100%;display:grid;gap:3px;padding:8px 9px;border:0;border-radius:7px;background:transparent;color:#e9def4;text-align:left;cursor:pointer}
+.lootEntrySuggestion:hover,.lootEntrySuggestion:focus-visible{outline:none;background:#2b2037}
+.lootEntrySuggestion b{font-size:11px}
+.lootEntrySuggestion small{color:#a99bb8;font-size:9px;line-height:1.35}
 .statsPill{max-width:210px;padding:10px 12px;border:1px solid #342a40;border-radius:12px;background:#17121f;color:#c6b7d8;font-size:10px;font-weight:700;white-space:nowrap;text-align:center;font-variant-numeric:tabular-nums}
 .filterToggle{height:43px;display:flex;align-items:center;gap:9px;padding:0 14px;border:1px solid #49345f;border-radius:13px;background:linear-gradient(135deg,#261a34,#17111f);color:#e5d4ff;font-size:11px;font-weight:760;cursor:pointer;transition:background .15s,border-color .15s}
 .filterToggle:hover{border-color:#9a68e8;background:#2c1e3c}

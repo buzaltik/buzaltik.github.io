@@ -108,6 +108,7 @@ const STORAGE_CAT_ASSIGNMENTS = "buzmap_category_folder_assignments_v1";
 const STORAGE_CAT_FOLDERS_COLLAPSED = "buzmap_category_folders_collapsed_v1";
 const STORAGE_PRESETS = "buzmap_category_presets_v1";
 const STORAGE_CHANGE_LOG = "buzmap_change_log_v1";
+const STORAGE_LOOT_CATALOG = "buzmap_loot_catalog_v1";
 const STORAGE_PENDING_CATEGORY_CONFIG = "buzmap_pending_category_config_v1";
 const STORAGE_LOCAL_CATEGORY_RECOVERY = "buzmap_local_category_recovery_v1";
 
@@ -146,6 +147,8 @@ const dirtyAssetKeys = new Set();
 let supabaseSetupError = false;
 let categoryOrder = [];
 let categoryMeta = {};
+let lootCatalog = [];
+let lootCatalogNeedsPersist = false;
 let categoryFolders = [];
 let categoryFolderAssignments = {};
 let collapsedCategoryFolders = new Set();
@@ -548,6 +551,7 @@ async function loadRemoteCategoryConfig() {
 function loadLocalState() {
   const localOrder = safeJsonParse(localStorage.getItem(STORAGE_CAT_ORDER) || "[]", []);
   const localMeta = safeJsonParse(localStorage.getItem(STORAGE_CAT_META) || "{}", {});
+  const localLootCatalog = safeJsonParse(localStorage.getItem(STORAGE_LOOT_CATALOG) || "[]", []);
   const hasLocalFolders = localStorage.getItem(STORAGE_CAT_FOLDERS) !== null;
   const hasLocalAssignments = localStorage.getItem(STORAGE_CAT_ASSIGNMENTS) !== null;
   const savedCollapsedFolders = safeJsonParse(localStorage.getItem(STORAGE_CAT_FOLDERS_COLLAPSED) || "[]", []);
@@ -559,6 +563,7 @@ function loadLocalState() {
   changeLog = Array.isArray(savedChangeLog) ? savedChangeLog.filter(entry => entry && typeof entry.id === "string" && typeof entry.label === "string").slice(0, 100) : [];
 
   if (Array.isArray(localOrder) && localOrder.length) categoryOrder = localOrder;
+  if (Array.isArray(localLootCatalog)) lootCatalog = localLootCatalog;
   if (hasLocalFolders && Array.isArray(localFolders)) categoryFolders = localFolders.filter(folder => folder && typeof folder.id === "string" && typeof folder.name === "string");
   if (hasLocalAssignments && localAssignments && typeof localAssignments === "object" && !Array.isArray(localAssignments)) categoryFolderAssignments = localAssignments;
   if (Array.isArray(savedCollapsedFolders)) collapsedCategoryFolders = new Set(savedCollapsedFolders.filter(id => typeof id === "string"));
@@ -685,6 +690,7 @@ function saveLocalState({ recordChanges = true } = {}) {
   localStorage.setItem(STORAGE_CAT_FOLDERS_COLLAPSED, JSON.stringify([...collapsedCategoryFolders]));
   localStorage.setItem(STORAGE_POINTS, JSON.stringify(rawPoints));
   localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
+  localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
   persistPendingCategoryConfig();
   scheduleCloudSave();
 }
@@ -702,6 +708,7 @@ function currentMapPayload() {
     points: rawPoints,
     categoryOrder,
     categoryMeta,
+    lootCatalog,
     categoryFolders,
     categoryFolderAssignments,
     mapBackground: assetCache.has("mapBackground") ? "mapBackground" : null,
@@ -714,6 +721,7 @@ function persistPendingCategoryConfig() {
     id: crypto.randomUUID(),
     categoryOrder,
     categoryMeta,
+    lootCatalog,
     categoryFolders,
     categoryFolderAssignments
   }));
@@ -733,8 +741,10 @@ function applyPendingCategoryConfig(pending) {
   categoryOrder = pending.categoryOrder.filter(category => typeof category === "string" && category !== "other");
   categoryMeta = { ...pending.categoryMeta };
   delete categoryMeta.other;
+  if (Array.isArray(pending.lootCatalog)) lootCatalog = normalizeLootCatalog(pending.lootCatalog);
   categoryFolders = pending.categoryFolders.filter(folder => folder && typeof folder.id === "string" && typeof folder.name === "string");
   categoryFolderAssignments = { ...pending.categoryFolderAssignments };
+  normalizeLootData();
 }
 
 function captureLegacyLocalCategoryConfig() {
@@ -860,6 +870,7 @@ async function saveCloudState() {
     if (pendingConfigId && readPendingCategoryConfig()?.id === pendingConfigId) {
       localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     }
+    lootCatalogNeedsPersist = false;
     setSyncStatus("Общая карта сохранена");
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
@@ -1031,7 +1042,8 @@ async function loadApprovedMapState() {
       localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
       buildCategories(rawPoints);
       applyFiltersAndRender();
-      if (editorAuthorized && (pendingConfig || recoveredLegacyConfig)) await saveCloudState();
+      localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
+      if (editorAuthorized && (pendingConfig || recoveredLegacyConfig || lootCatalogNeedsPersist)) await saveCloudState();
       else setSyncStatus("Общая карта загружена");
     } else if (editorAuthorized && readPendingCategoryConfig()) {
       await saveCloudState();
@@ -1043,6 +1055,7 @@ async function loadApprovedMapState() {
 }
 
 function applyCloudMapPayload(payload) {
+  lootCatalogNeedsPersist = false;
   if (Array.isArray(payload.points)) rawPoints = preparePoints(payload.points);
   if (Array.isArray(payload.changeLog)) {
     changeLog = payload.changeLog.filter(entry => entry && typeof entry.id === "string" && typeof entry.label === "string").slice(0, 100);
@@ -1053,7 +1066,9 @@ function applyCloudMapPayload(payload) {
   if (payload.categoryFolderAssignments && typeof payload.categoryFolderAssignments === "object") {
     categoryFolderAssignments = payload.categoryFolderAssignments;
   }
+  lootCatalog = Array.isArray(payload.lootCatalog) ? normalizeLootCatalog(payload.lootCatalog) : [];
   delete categoryMeta.other;
+  normalizeLootData({ markForPersist: !Array.isArray(payload.lootCatalog) });
 }
 
 async function hydrateCloudAssets(payload) {
@@ -1087,6 +1102,7 @@ function clearLocalState() {
   localStorage.removeItem(STORAGE_POINTS);
   localStorage.removeItem(STORAGE_CAT_ORDER);
   localStorage.removeItem(STORAGE_CAT_META);
+  localStorage.removeItem(STORAGE_LOOT_CATALOG);
   localStorage.removeItem(STORAGE_CAT_FOLDERS);
   localStorage.removeItem(STORAGE_CAT_ASSIGNMENTS);
   localStorage.removeItem(STORAGE_CAT_FOLDERS_COLLAPSED);
@@ -1128,15 +1144,81 @@ function getPointDescription(point) {
   return personal || String(categoryMeta?.[point?.category]?.description || "").trim();
 }
 
+const PREFERRED_LOOT_ORDER = [
+  "кровь", "кости", "кости животного", "кости зверя", "кость", "кость животного", "кость зверя",
+  "шкура", "шкура животного", "жир", "мясо", "рога", "кожа", "шерсть", "перья"
+];
+
+function lootKey(value) {
+  return norm(value).replace(/\s+/g, " ");
+}
+
+function canonicalLootLabel(value) {
+  const clean = String(value || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+  const lower = clean.toLocaleLowerCase("ru-RU");
+  return lower.charAt(0).toLocaleUpperCase("ru-RU") + lower.slice(1);
+}
+
+function compareLootNames(a, b) {
+  const keyA = lootKey(a);
+  const keyB = lootKey(b);
+  const rankA = PREFERRED_LOOT_ORDER.indexOf(keyA);
+  const rankB = PREFERRED_LOOT_ORDER.indexOf(keyB);
+  if (rankA !== rankB) {
+    if (rankA < 0) return 1;
+    if (rankB < 0) return -1;
+    return rankA - rankB;
+  }
+  return String(a).localeCompare(String(b), "ru");
+}
+
+function normalizeLootCatalog(values) {
+  const unique = new Map();
+  for (const value of Array.isArray(values) ? values : []) {
+    const label = canonicalLootLabel(value);
+    const key = lootKey(label);
+    if (key && !unique.has(key)) unique.set(key, label);
+  }
+  return [...unique.values()].sort(compareLootNames);
+}
+
+function registerLootItem(value) {
+  const label = canonicalLootLabel(value);
+  const key = lootKey(label);
+  if (!key) return "";
+  const existing = lootCatalog.find(item => lootKey(item) === key);
+  if (existing) return existing;
+  lootCatalog = normalizeLootCatalog([...lootCatalog, label]);
+  return lootCatalog.find(item => lootKey(item) === key) || label;
+}
+
+function sortLootItems(items) {
+  const unique = new Map();
+  for (const value of items) {
+    const label = registerLootItem(value);
+    const key = lootKey(label);
+    if (key && !unique.has(key)) unique.set(key, label);
+  }
+  return [...unique.values()].sort(compareLootNames);
+}
+
 function parseLootItems(value) {
   const entries = Array.isArray(value) ? value : String(value || "").split(/[,;\n]+/);
-  const unique = new Map();
-  for (const entry of entries) {
-    const item = String(entry || "").trim();
-    const key = norm(item);
-    if (item && key && !unique.has(key)) unique.set(key, item);
+  return sortLootItems(entries);
+}
+
+function normalizeLootData({ markForPersist = false } = {}) {
+  const before = JSON.stringify({ catalog: lootCatalog, categories: categoryMeta, points: rawPoints.map(point => point.loot) });
+  lootCatalog = normalizeLootCatalog(lootCatalog);
+  const orderedCategories = [...new Set([...(categoryOrder || []), ...Object.keys(categoryMeta || {}).sort((a, b) => a.localeCompare(b, "ru"))])];
+  for (const category of orderedCategories) {
+    if (categoryMeta?.[category]?.loot) categoryMeta[category].loot = parseLootItems(categoryMeta[category].loot);
   }
-  return [...unique.values()];
+  for (const point of rawPoints) point.loot = parseLootItems(point.loot);
+  lootCatalog = normalizeLootCatalog(lootCatalog);
+  const after = JSON.stringify({ catalog: lootCatalog, categories: categoryMeta, points: rawPoints.map(point => point.loot) });
+  if (markForPersist || before !== after) lootCatalogNeedsPersist = true;
 }
 
 function getPointLoot(point) {
@@ -1152,7 +1234,7 @@ function findLootSearchSuggestions(query) {
   for (const point of rawPoints) {
     const category = point.category || "building";
     for (const item of getPointLoot(point)) {
-      const key = norm(item);
+      const key = lootKey(item);
       if (!key.includes(query)) continue;
       if (!matches.has(key)) matches.set(key, { name: item, categories: new Set(), points: 0 });
       const match = matches.get(key);
@@ -1160,7 +1242,116 @@ function findLootSearchSuggestions(query) {
       match.points++;
     }
   }
-  return [...matches.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  return [...matches.values()].sort((a, b) => compareLootNames(a.name, b.name));
+}
+
+function getLootUsageIndex() {
+  const usage = new Map();
+  const getEntry = item => {
+    const key = lootKey(item);
+    if (!usage.has(key)) usage.set(key, { name: item, categories: new Set(), points: 0 });
+    return usage.get(key);
+  };
+  for (const [category, meta] of Object.entries(categoryMeta || {})) {
+    for (const item of parseLootItems(meta?.loot)) getEntry(item).categories.add(getCategoryTitle(category));
+  }
+  for (const point of rawPoints) {
+    for (const item of getPointLoot(point)) {
+      const entry = getEntry(item);
+      entry.categories.add(getCategoryTitle(point.category));
+      entry.points++;
+    }
+  }
+  return usage;
+}
+
+function mountLootPicker({ listId, inputId, suggestionsId, addButtonId, initialItems = [] }) {
+  const $list = document.getElementById(listId);
+  const $input = document.getElementById(inputId);
+  const $suggestions = document.getElementById(suggestionsId);
+  const $addButton = document.getElementById(addButtonId);
+  let items = parseLootItems(initialItems);
+  const usage = getLootUsageIndex();
+  let currentSuggestions = [];
+
+  const hideSuggestions = () => {
+    if (!$suggestions) return;
+    $suggestions.hidden = true;
+    $suggestions.innerHTML = "";
+    $input?.setAttribute("aria-expanded", "false");
+  };
+
+  const renderItems = () => {
+    if (!$list) return;
+    $list.innerHTML = items.length ? items.map((item, index) => `
+      <span class="lootChip">
+        <b>${esc(item)}</b>
+        <button class="lootChip__remove" type="button" data-loot-remove="${index}" aria-label="Убрать ${esc(item)}" title="Убрать">−</button>
+      </span>`).join("") : `<span class="lootPickerEmpty">Пока ничего не добавлено</span>`;
+  };
+
+  const renderSuggestions = () => {
+    if (!$suggestions || !$input) return;
+    const query = lootKey($input.value);
+    if (!query) {
+      hideSuggestions();
+      return;
+    }
+    currentSuggestions = lootCatalog
+      .filter(item => lootKey(item).includes(query) && !items.some(selected => lootKey(selected) === lootKey(item)))
+      .slice(0, 7);
+    if (!currentSuggestions.length) {
+      hideSuggestions();
+      return;
+    }
+    $suggestions.innerHTML = currentSuggestions.map((item, index) => {
+      const details = usage.get(lootKey(item));
+      const categories = details ? [...details.categories].sort((a, b) => a.localeCompare(b, "ru")) : [];
+      const hint = categories.length
+        ? `Уже используется: ${categories.join(", ")}${details.points ? ` · ${details.points} меток` : ""}`
+        : "Сохранённое название ресурса";
+      return `<button class="lootEntrySuggestion" type="button" role="option" data-loot-pick="${index}"><b>${esc(item)}</b><small>${esc(hint)}</small></button>`;
+    }).join("");
+    $suggestions.hidden = false;
+    $input.setAttribute("aria-expanded", "true");
+  };
+
+  const addItem = value => {
+    const item = registerLootItem(value);
+    if (!item) return;
+    if (!items.some(selected => lootKey(selected) === lootKey(item))) items = parseLootItems([...items, item]);
+    $input.value = "";
+    hideSuggestions();
+    renderItems();
+    $input.focus();
+  };
+
+  $list?.addEventListener("click", event => {
+    const button = event.target.closest("[data-loot-remove]");
+    if (!button) return;
+    items.splice(Number(button.dataset.lootRemove), 1);
+    renderItems();
+  });
+  $input?.addEventListener("input", renderSuggestions);
+  $input?.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addItem($input.value);
+    } else if (event.key === "Escape") {
+      hideSuggestions();
+    }
+  });
+  $input?.addEventListener("blur", () => setTimeout(hideSuggestions, 120));
+  $suggestions?.addEventListener("mousedown", event => event.preventDefault());
+  $suggestions?.addEventListener("click", event => {
+    const button = event.target.closest("[data-loot-pick]");
+    if (!button) return;
+    const item = currentSuggestions[Number(button.dataset.lootPick)];
+    addItem(item);
+  });
+  $addButton?.addEventListener("click", () => addItem($input?.value || ""));
+  renderItems();
+  return { getItems: () => [...items] };
 }
 
 function getDotDivIcon(color) {
@@ -1708,6 +1899,7 @@ async function init() {
     const points = Array.isArray(data) ? data : (data.points || []);
     if (Array.isArray(data.categoryOrder)) categoryOrder = data.categoryOrder.filter(category => category !== "other");
     if (data.categoryMeta && typeof data.categoryMeta === "object") categoryMeta = { ...data.categoryMeta };
+    if (Array.isArray(data.lootCatalog)) lootCatalog = normalizeLootCatalog(data.lootCatalog);
     if (Array.isArray(data.categoryFolders)) categoryFolders = data.categoryFolders;
     if (data.categoryFolderAssignments && typeof data.categoryFolderAssignments === "object") categoryFolderAssignments = data.categoryFolderAssignments;
     rawPoints = preparePoints(points);
@@ -1733,6 +1925,7 @@ async function init() {
       const { width, height } = await getImageSize(savedMap);
       setMapImage(savedMap, width, height);
     }
+    normalizeLootData();
   } catch (err) {
     console.error("Points load error", err);
     $stats.textContent = "Ошибка загрузки points.json";
@@ -1761,10 +1954,11 @@ async function init() {
   cloudReady = true;
   capturePointJournalBaseline();
   localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
+  localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
   updateAccountUI();
   buildCategories(rawPoints);
   applyFiltersAndRender();
-  if (editorAuthorized && (!cloudPayload || pendingCategoryConfig || recoveredLegacyCategoryConfig)) await saveCloudState();
+  if (editorAuthorized && (!cloudPayload || pendingCategoryConfig || recoveredLegacyCategoryConfig || lootCatalogNeedsPersist)) await saveCloudState();
 }
 
 $search?.addEventListener("input", (e) => {
@@ -2917,7 +3111,6 @@ $proposalMoveCancel?.addEventListener("click", cancelProposalMoveMode);
 function openCategoryEditor(cat) {
   const currentTitle = getCategoryTitle(cat);
   const currentDescription = categoryMeta?.[cat]?.description || "";
-  const currentLoot = parseLootItems(categoryMeta?.[cat]?.loot).join("\n");
   const currentIcon = categoryMeta?.[cat]?.icon || "";
   const currentFolder = categoryFolderId(cat);
   openModal("Метка / Категория", `
@@ -2937,8 +3130,15 @@ function openCategoryEditor(cat) {
     </div>
     <div class="formRow">
       <label>Что добывается?</label>
-      <textarea class="field" id="catLoot" maxlength="3000" placeholder="Например: Кровь, Шкура, Кость">${esc(currentLoot)}</textarea>
-      <div class="helpText">Укажите предметы через запятую или с новой строки. Они будут доступны для всех меток категории и в общем поиске ресурсов.</div>
+      <div class="lootChipList" id="catLootList"></div>
+      <div class="lootPickerControl">
+        <div class="lootPickerEntry">
+          <input class="field" id="catLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="catLootSuggestions" placeholder="Например: Кровь" />
+          <div class="lootEntrySuggestions" id="catLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы" hidden></div>
+        </div>
+        <button class="btn lootAddButton" type="button" id="catLootAddBtn" aria-label="Добавить ресурс" title="Добавить ресурс">+</button>
+      </div>
+      <div class="helpText">Общий список для категории. Добавляйте по одному: выберите подсказку или нажмите +. Порядок и написание ресурсов будут одинаковыми во всех списках.</div>
     </div>
     <div class="formRow">
       <label>Картинка для меток этой категории</label>
@@ -2952,6 +3152,14 @@ function openCategoryEditor(cat) {
       <button class="btn btn--ghost" type="button" data-close>Отмена</button>
     </div>
   `);
+
+  const lootPicker = mountLootPicker({
+    listId: "catLootList",
+    inputId: "catLootInput",
+    suggestionsId: "catLootSuggestions",
+    addButtonId: "catLootAddBtn",
+    initialItems: categoryMeta?.[cat]?.loot
+  });
 
   let selectedIcon = currentIcon;
   document.getElementById("catIconFile")?.addEventListener("change", async (event) => {
@@ -2975,7 +3183,7 @@ function openCategoryEditor(cat) {
   $save?.addEventListener("click", () => {
     const title = String(document.getElementById("catTitle")?.value || "").trim();
     const description = String(document.getElementById("catDescription")?.value || "").trim();
-    const loot = parseLootItems(document.getElementById("catLoot")?.value || "");
+    const loot = lootPicker.getItems();
     const folderId = String(document.getElementById("catFolder")?.value || "__unfiled__");
     if (folderId === "__unfiled__") delete categoryFolderAssignments[cat];
     else categoryFolderAssignments[cat] = folderId;
@@ -3037,8 +3245,15 @@ function createCategoryFlow() {
     </div>
     <div class="formRow">
       <label>Что добывается? (необязательно)</label>
-      <textarea class="field" id="newCatLoot" maxlength="3000" placeholder="Например: Кровь, Шкура, Кость"></textarea>
-      <div class="helpText">Общий список для всех меток этой категории. Предметы можно разделить запятыми или переносами строк.</div>
+      <div class="lootChipList" id="newCatLootList"></div>
+      <div class="lootPickerControl">
+        <div class="lootPickerEntry">
+          <input class="field" id="newCatLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="newCatLootSuggestions" placeholder="Например: Кровь" />
+          <div class="lootEntrySuggestions" id="newCatLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы" hidden></div>
+        </div>
+        <button class="btn lootAddButton" type="button" id="newCatLootAddBtn" aria-label="Добавить ресурс" title="Добавить ресурс">+</button>
+      </div>
+      <div class="helpText">Общий список для всех меток категории. Выберите подсказку или нажмите + после ввода ресурса.</div>
     </div>
     <div class="formActions">
       <button class="btn" type="button" id="newCatCreateBtn">Создать</button>
@@ -3046,12 +3261,19 @@ function createCategoryFlow() {
     </div>
   `);
 
+  const lootPicker = mountLootPicker({
+    listId: "newCatLootList",
+    inputId: "newCatLootInput",
+    suggestionsId: "newCatLootSuggestions",
+    addButtonId: "newCatLootAddBtn"
+  });
+
   const $btn = document.getElementById("newCatCreateBtn");
   $btn?.addEventListener("click", () => {
     const id = String(document.getElementById("newCatId")?.value || "").trim();
     const title = String(document.getElementById("newCatTitle")?.value || "").trim();
     const description = String(document.getElementById("newCatDescription")?.value || "").trim();
-    const loot = parseLootItems(document.getElementById("newCatLoot")?.value || "");
+    const loot = lootPicker.getItems();
     if (!id) {
       alert("Укажи техническое имя категории.");
       return;
@@ -3084,7 +3306,6 @@ function openPointEditor(pointId) {
   const catOptions = cats.map(c => `<option value="${esc(c)}" ${c === p.category ? "selected" : ""}>${esc(getCategoryTitle(c))}</option>`).join("");
   const currentDescriptionImage = p.descriptionImage || "";
   const currentMarkerIcon = p.markerIcon || "";
-  const currentLoot = parseLootItems(p.loot).join("\n");
 
   openModal("Точка", `
     <div class="formRow">
@@ -3110,8 +3331,15 @@ function openPointEditor(pointId) {
     </div>
     <div class="formRow">
       <label>Что добывается у этой метки?</label>
-      <textarea class="field" id="pLoot" maxlength="3000" placeholder="Например: Редкий трофей">${esc(currentLoot)}</textarea>
-      <div class="helpText">Добавьте предметы, которые добываются только у этой метки. Они объединятся с общим списком категории и будут доступны в поиске.</div>
+      <div class="lootChipList" id="pLootList"></div>
+      <div class="lootPickerControl">
+        <div class="lootPickerEntry">
+          <input class="field" id="pLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="pLootSuggestions" placeholder="Например: Редкий трофей" />
+          <div class="lootEntrySuggestions" id="pLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы" hidden></div>
+        </div>
+        <button class="btn lootAddButton" type="button" id="pLootAddBtn" aria-label="Добавить ресурс" title="Добавить ресурс">+</button>
+      </div>
+      <div class="helpText">Личные ресурсы этой метки объединяются с общим списком категории. Выберите подсказку или нажмите +.</div>
     </div>
     <div class="formRow">
       <label>Индивидуальная иконка на карте</label>
@@ -3126,6 +3354,14 @@ function openPointEditor(pointId) {
       <button class="btn danger" type="button" id="pDeleteBtn">Удалить</button>
     </div>
   `);
+
+  const lootPicker = mountLootPicker({
+    listId: "pLootList",
+    inputId: "pLootInput",
+    suggestionsId: "pLootSuggestions",
+    addButtonId: "pLootAddBtn",
+    initialItems: p.loot
+  });
 
   let selectedDescriptionImage = currentDescriptionImage;
   let selectedMarkerIcon = currentMarkerIcon;
@@ -3179,7 +3415,7 @@ function openPointEditor(pointId) {
     p.category = String(document.getElementById("pCategory")?.value || "building").trim() || "building";
     p.descriptionImage = selectedDescriptionImage || null;
     p.markerIcon = selectedMarkerIcon || null;
-    p.loot = parseLootItems(document.getElementById("pLoot")?.value || "");
+    p.loot = lootPicker.getItems();
     enabledCategories.add(p.category);
     saveLocalState();
     buildCategories(rawPoints);
@@ -3286,6 +3522,7 @@ $backupExportBtn?.addEventListener("click", () => {
     points: rawPoints,
     categoryOrder,
     categoryMeta,
+    lootCatalog,
     categoryFolders,
     categoryFolderAssignments,
     assets: Object.fromEntries(assetCache.entries())
@@ -3314,8 +3551,10 @@ $backupImportInput?.addEventListener("change", async (event) => {
     rawPoints = preparePoints(backup.points);
     categoryOrder = Array.isArray(backup.categoryOrder) ? backup.categoryOrder : [];
     categoryMeta = backup.categoryMeta && typeof backup.categoryMeta === "object" ? backup.categoryMeta : {};
+    lootCatalog = Array.isArray(backup.lootCatalog) ? normalizeLootCatalog(backup.lootCatalog) : [];
     categoryFolders = Array.isArray(backup.categoryFolders) ? backup.categoryFolders : [];
     categoryFolderAssignments = backup.categoryFolderAssignments && typeof backup.categoryFolderAssignments === "object" ? backup.categoryFolderAssignments : {};
+    normalizeLootData();
     enabledCategories.clear();
     userForcedNone = false;
     saveLocalState();
@@ -3359,8 +3598,10 @@ $resetLocalBtn?.addEventListener("click", async () => {
   rawPoints = preparePoints(initialMapState.points || []);
   categoryOrder = [...(initialMapState.categoryOrder || [])];
   categoryMeta = { ...(initialMapState.categoryMeta || {}) };
+  lootCatalog = normalizeLootCatalog(initialMapState.lootCatalog || []);
   categoryFolders = [...(initialMapState.categoryFolders || [])];
   categoryFolderAssignments = { ...(initialMapState.categoryFolderAssignments || {}) };
+  normalizeLootData();
   assetCache.delete("mapBackground");
   dirtyAssetKeys.delete("mapBackground");
   await removeSavedAsset("mapBackground");
