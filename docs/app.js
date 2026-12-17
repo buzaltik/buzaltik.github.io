@@ -79,6 +79,9 @@ const $adminBar = document.querySelector(".adminBar");
 const $modal = document.getElementById("adminModal");
 const $modalBody = document.getElementById("adminModalBody");
 const $modalTitle = document.getElementById("adminModalTitle");
+const $proposalMoveMode = document.getElementById("proposalMoveMode");
+const $proposalMoveModeName = document.getElementById("proposalMoveModeName");
+const $proposalMoveCancel = document.getElementById("proposalMoveCancel");
 const $layout = document.querySelector(".layout");
 const $authGate = document.getElementById("authGate");
 const $authGateSignup = document.getElementById("authGateSignup");
@@ -145,6 +148,8 @@ let pendingPoint = null;
 let pendingMarkerId = null;
 let markerMenuQuery = "";
 let markerMenuMode = "place";
+let proposalMoveDraft = null;
+let proposalMoveMarker = null;
 let categoryPresets = [];
 const markerMoveHistory = [];
 let changeLog = [];
@@ -1290,6 +1295,11 @@ function positionMarkerMenu(event) {
 }
 
 function openMarkerMenu(event) {
+  if (proposalMoveDraft) {
+    event.originalEvent?.preventDefault();
+    closeMarkerMenu();
+    return;
+  }
   const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
   if ((!editorAuthorized || !isAdmin) && !canPropose || !$markerMenu) return;
   const eventTarget = event.originalEvent?.target;
@@ -2032,33 +2042,100 @@ function proposalCategoryOptions(selected = "") {
   return categories.map(category => `<option value="${esc(category)}" ${category === selected ? "selected" : ""}>${esc(getCategoryTitle(category))}</option>`).join("");
 }
 
-function openProposalForm(kind, { point = null, coordinates = null, category = "" } = {}) {
+function cancelProposalMoveMode() {
+  const draft = proposalMoveDraft;
+  clearProposalMoveMode();
+  if (draft) {
+    openProposalForm(draft.kind, {
+      point: draft.point,
+      coordinates: draft.coordinates,
+      category: draft.category,
+      draft
+    });
+  }
+}
+
+function clearProposalMoveMode() {
+  proposalMoveDraft = null;
+  if (proposalMoveMarker) {
+    map.removeLayer(proposalMoveMarker);
+    proposalMoveMarker = null;
+  }
+  if ($proposalMoveMode) $proposalMoveMode.hidden = true;
+  if ($proposalMoveModeName) $proposalMoveModeName.textContent = "";
+  if (map?.getContainer()) map.getContainer().style.cursor = "";
+}
+
+function startProposalMoveMode(draft) {
+  clearProposalMoveMode();
+  proposalMoveDraft = draft;
+  if ($proposalMoveModeName) $proposalMoveModeName.textContent = draft.point?.name || getCategoryTitle(draft.point?.category);
+  if ($proposalMoveMode) $proposalMoveMode.hidden = false;
+  const iconPath = categoryMeta?.[draft.category]?.icon;
+  const icon = iconPath ? getLeafletIcon(iconPath) : getDotDivIcon(hashColor(draft.category || "building"));
+  proposalMoveMarker = L.marker([draft.coordinates.y, draft.coordinates.x], {
+    icon,
+    draggable: true,
+    keyboard: false,
+    zIndexOffset: 2000
+  }).addTo(map);
+  proposalMoveMarker.getElement()?.classList.add("proposalMoveGhost");
+  map.getContainer().style.cursor = "grab";
+  proposalMoveMarker.on("dragend", () => {
+    if (!proposalMoveDraft || !proposalMoveMarker) return;
+    const activeDraft = proposalMoveDraft;
+    const position = proposalMoveMarker.getLatLng();
+    const coordinates = {
+      x: Number(Math.max(0, Math.min(3734, position.lng)).toFixed(2)),
+      y: Number(Math.max(0, Math.min(5600, position.lat)).toFixed(2))
+    };
+    clearProposalMoveMode();
+    openProposalForm(activeDraft.kind, {
+      point: activeDraft.point,
+      coordinates,
+      category: activeDraft.category,
+      draft: { ...activeDraft, coordinates, locationChanged: true }
+    });
+  });
+}
+
+function openProposalForm(kind, { point = null, coordinates = null, category = "", draft = null } = {}) {
   if (!currentUser || !mapApproved || editorAuthorized) return;
   if (!["add", "edit", "report"].includes(kind)) return;
   if ((kind === "edit" || kind === "report") && !point) return;
 
   const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить исправление" : "Пожаловаться на метку";
   const isPointProposal = kind !== "report";
-  const defaultCategory = category || point?.category || categoryOrder[0] || "building";
+  const defaultCategory = draft?.category || category || point?.category || categoryOrder[0] || "building";
+  const proposedCoordinates = kind === "edit"
+    ? (draft?.coordinates || coordinates || { x: point.x, y: point.y })
+    : coordinates;
   const currentImage = point?.descriptionImage ? (assetCache.get(point.descriptionImage) || point.descriptionImage) : "";
   openModal(title, `
     <div class="proposalFormHint">Ваше предложение увидит владелец карты. Оно не появится на общей карте, пока владелец его не одобрит.</div>
     ${kind === "edit" && currentImage ? `<div class="helpText">Текущая картинка описания останется, если вы не приложите новую.</div><img class="imagePreview" src="${esc(currentImage)}" alt="Текущая картинка метки">` : ""}
     ${isPointProposal ? `
-      <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(kind === "edit" ? point.name : getCategoryTitle(defaultCategory))}" placeholder="Например: Улей" required></div>
+      <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(draft?.name ?? (kind === "edit" ? point.name : getCategoryTitle(defaultCategory)))}" placeholder="Например: Улей" required></div>
       <div class="formRow"><label for="proposalCategory">Категория</label><select class="field" id="proposalCategory">${proposalCategoryOptions(defaultCategory)}</select></div>
-      ${kind === "edit" ? `<div class="formGrid proposalCoordinates"><div><label for="proposalX">Положение на карте · X</label><input class="field" id="proposalX" type="number" min="0" max="3734" step="0.01" value="${Number(point.x).toFixed(2)}" required></div><div><label for="proposalY">Положение на карте · Y</label><input class="field" id="proposalY" type="number" min="0" max="5600" step="0.01" value="${Number(point.y).toFixed(2)}" required></div></div><div class="fileHelp">Измените эти значения, если предлагаете перенести метку.</div>` : ""}
+      ${kind === "edit" ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : "Останется на текущем месте"}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕНЕСТИ</button></div>` : ""}
     ` : ""}
-    <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(kind === "edit" ? point.desc : "")}</textarea></div>
+    <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(draft?.description ?? (kind === "edit" ? point.desc : ""))}</textarea></div>
     <div class="formRow"><label for="proposalImage">${kind === "report" ? "Скриншот к жалобе" : "Картинка к описанию"}</label><input class="field" id="proposalImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"><div class="fileHelp" id="proposalImageHelp">Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.</div><img id="proposalImagePreview" class="proposalAttachmentPreview" alt="Предпросмотр вложения" hidden></div>
     <div id="proposalFormNotice" class="proposalNotice" role="status" aria-live="polite"></div>
     <div class="formActions"><button class="btn" type="button" id="proposalSubmitBtn">Отправить владельцу</button><button class="btn btn--ghost" type="button" data-close>Отмена</button></div>
   `);
 
-  let attachedFile = null;
+  let attachedFile = draft?.attachedFile || null;
   let previewUrl = "";
   const fileInput = document.getElementById("proposalImage");
   const preview = document.getElementById("proposalImagePreview");
+  if (attachedFile && preview) {
+    previewUrl = URL.createObjectURL(attachedFile);
+    preview.src = previewUrl;
+    preview.hidden = false;
+    const help = document.getElementById("proposalImageHelp");
+    if (help) help.textContent = `${attachedFile.name} · ${(attachedFile.size / 1024 / 1024).toFixed(1)} МБ`;
+  }
   fileInput?.addEventListener("change", () => {
     attachedFile = fileInput.files?.[0] || null;
     const help = document.getElementById("proposalImageHelp");
@@ -2084,6 +2161,23 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
     if (help) help.textContent = `${attachedFile.name} · ${(attachedFile.size / 1024 / 1024).toFixed(1)} МБ`;
   });
 
+  document.getElementById("proposalMoveBtn")?.addEventListener("click", () => {
+    const moveDraft = {
+      kind,
+      point,
+      coordinates: proposedCoordinates,
+      locationChanged: !!draft?.locationChanged,
+      name: String(document.getElementById("proposalName")?.value || "").trim(),
+      category: String(document.getElementById("proposalCategory")?.value || defaultCategory).trim(),
+      description: String(document.getElementById("proposalDescription")?.value || "").trim(),
+      attachedFile
+    };
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    closeModal();
+    proposalMoveDraft = moveDraft;
+    startProposalMoveMode(moveDraft);
+  });
+
   document.getElementById("proposalSubmitBtn")?.addEventListener("click", async event => {
     const button = event.currentTarget;
     const notice = document.getElementById("proposalFormNotice");
@@ -2096,8 +2190,8 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
     const description = String(document.getElementById("proposalDescription")?.value || "").trim();
     const name = isPointProposal ? String(document.getElementById("proposalName")?.value || "").trim() : "";
     const selectedCategory = isPointProposal ? String(document.getElementById("proposalCategory")?.value || "").trim() : null;
-    const proposedX = kind === "add" ? Number(coordinates?.x) : kind === "edit" ? Number(document.getElementById("proposalX")?.value) : null;
-    const proposedY = kind === "add" ? Number(coordinates?.y) : kind === "edit" ? Number(document.getElementById("proposalY")?.value) : null;
+    const proposedX = kind === "add" || kind === "edit" ? Number(proposedCoordinates?.x) : null;
+    const proposedY = kind === "add" || kind === "edit" ? Number(proposedCoordinates?.y) : null;
     if (kind === "report" && !description) return setNotice("Опишите, что нужно проверить.", true);
     if (isPointProposal && !name) return setNotice("Укажите название метки.", true);
     if (isPointProposal && !selectedCategory) return setNotice("Выберите категорию.", true);
@@ -2146,6 +2240,79 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
   });
 }
 
+function addProposalPreviewMarker(stage, point, center, scale, label, grayscale = false) {
+  const marker = document.createElement("span");
+  marker.className = `proposalMapPreview__marker${grayscale ? " proposalMapPreview__marker--old" : " proposalMapPreview__marker--new"}`;
+  marker.style.left = `${center.x + (Number(point.x) - center.worldX) * scale}px`;
+  marker.style.top = `${center.y + (Number(point.y) - center.worldY) * scale}px`;
+  marker.title = label;
+
+  const iconPath = categoryMeta?.[point.category]?.icon || "";
+  const iconUrl = iconPath ? (assetCache.get(iconPath) || iconPath) : "";
+  if (iconUrl) {
+    const icon = document.createElement("img");
+    icon.src = iconUrl;
+    icon.alt = "";
+    marker.appendChild(icon);
+  } else {
+    const dot = document.createElement("span");
+    dot.className = "proposalMapPreview__dot";
+    dot.style.setProperty("--proposal-marker-color", hashColor(point.category || "building"));
+    marker.appendChild(dot);
+  }
+  const caption = document.createElement("small");
+  caption.textContent = label;
+  marker.appendChild(caption);
+  stage.appendChild(marker);
+}
+
+function mountProposalMapPreview(container, proposal, point) {
+  const stage = container.querySelector(".proposalMapPreview__stage");
+  if (!stage) return;
+  const before = proposal.kind === "edit" && point
+    ? { x: Number(point.x), y: Number(point.y), category: point.category }
+    : null;
+  const after = {
+    x: Number(proposal.x),
+    y: Number(proposal.y),
+    category: proposal.category || point?.category || "building"
+  };
+  const width = Math.max(220, stage.clientWidth || 320);
+  const height = Math.max(130, stage.clientHeight || 156);
+  stage.setAttribute("role", "img");
+  stage.setAttribute("aria-label", proposal.kind === "edit" ? "Предпросмотр: старая метка показана серым, новое положение — цветом" : "Предпросмотр предлагаемой метки на карте");
+  const worldX = before ? (before.x + after.x) / 2 : after.x;
+  const worldY = before ? (before.y + after.y) / 2 : after.y;
+  const deltaX = before ? Math.abs(before.x - after.x) : 0;
+  const deltaY = before ? Math.abs(before.y - after.y) : 0;
+  const scale = Math.max(0.015, Math.min(
+    0.42,
+    (width - 72) / Math.max(deltaX, 520),
+    (height - 62) / Math.max(deltaY, 260)
+  ));
+  const imageUrl = assetCache.get("mapBackground") || "map.webp";
+  stage.style.backgroundImage = `url("${String(imageUrl).replaceAll('"', "%22")}")`;
+  stage.style.backgroundSize = `${IMG_W * scale}px ${IMG_H * scale}px`;
+  stage.style.backgroundPosition = `${width / 2 - worldX * scale}px ${height / 2 - worldY * scale}px`;
+
+  const center = { x: width / 2, y: height / 2, worldX, worldY };
+  if (before && (deltaX > 0.5 || deltaY > 0.5)) {
+    const connector = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    connector.setAttribute("class", "proposalMapPreview__connector");
+    connector.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    connector.setAttribute("preserveAspectRatio", "none");
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", String(center.x + (before.x - worldX) * scale));
+    line.setAttribute("y1", String(center.y + (before.y - worldY) * scale));
+    line.setAttribute("x2", String(center.x + (after.x - worldX) * scale));
+    line.setAttribute("y2", String(center.y + (after.y - worldY) * scale));
+    connector.appendChild(line);
+    stage.appendChild(connector);
+  }
+  if (before) addProposalPreviewMarker(stage, before, center, scale, "Было", true);
+  addProposalPreviewMarker(stage, after, center, scale, "Будет", false);
+}
+
 async function renderProposalModal(view) {
   if (!currentUser || !mapApproved) return;
   if (view === "inbox" && currentRole !== "owner") return;
@@ -2174,13 +2341,16 @@ async function renderProposalModal(view) {
     const isPending = status === "pending";
     let detail = "";
     if (proposal.kind === "add") {
-      detail = `<div><strong>Новая метка:</strong> ${esc(proposal.name || categoryTitle || "Без названия")} · ${esc(categoryTitle)}</div><div><strong>Место:</strong> X ${Number(proposal.x).toFixed(2)} · Y ${Number(proposal.y).toFixed(2)}</div>`;
+      detail = `<div><strong>Новая метка:</strong> ${esc(proposal.name || categoryTitle || "Без названия")} · ${esc(categoryTitle)}</div>`;
     } else if (proposal.kind === "edit") {
       const currentLabel = point ? `${point.name || getCategoryTitle(point.category)} · ${getCategoryTitle(point.category)}` : "Точка больше не найдена";
-      detail = `<div><strong>Метка:</strong> ${esc(currentLabel)}</div><div><strong>Положение:</strong> X ${point ? Number(point.x).toFixed(2) : "—"}, Y ${point ? Number(point.y).toFixed(2) : "—"} → X ${Number(proposal.x).toFixed(2)}, Y ${Number(proposal.y).toFixed(2)}</div><div class="proposalDiff"><div class="proposalDiff__current">Сейчас: ${esc(point?.desc || "описание пустое")}</div><div class="proposalDiff__new">Предлагается: ${esc(proposal.name || "Без названия")} · ${esc(categoryTitle)} — ${esc(proposal.description || "описание без изменений")}</div></div>`;
+      detail = `<div><strong>Метка:</strong> ${esc(currentLabel)}</div><div class="proposalDiff"><div class="proposalDiff__current">Сейчас: ${esc(point?.desc || "описание пустое")}</div><div class="proposalDiff__new">Предлагается: ${esc(proposal.name || "Без названия")} · ${esc(categoryTitle)} — ${esc(proposal.description || "описание без изменений")}</div></div>`;
     } else {
       detail = `<div><strong>Метка:</strong> ${esc(point ? (point.name || getCategoryTitle(point.category)) : "Точка больше не найдена")}</div><div><strong>Описание проблемы:</strong><br>${esc(proposal.description || "").replace(/\r?\n/g, "<br>")}</div>`;
     }
+    const preview = ownerView && (proposal.kind === "add" || proposal.kind === "edit")
+      ? `<div class="proposalMapPreview"><div class="proposalMapPreview__stage" data-proposal-preview="${esc(proposal.id)}"></div><div class="proposalMapPreview__legend">${proposal.kind === "edit" ? `<span><i class="proposalMapPreview__legendDot proposalMapPreview__legendDot--old"></i> Было</span>` : ""}<span><i class="proposalMapPreview__legendDot proposalMapPreview__legendDot--new"></i> Будет</span></div></div>`
+      : "";
     const attachment = signedUrls.get(proposal.id);
     const imageHtml = attachment ? `<img class="proposalCard__image popupDescriptionImage" src="${esc(attachment)}" alt="Вложение к предложению">` : "";
     const actions = ownerView && isPending ? `<div class="proposalCard__actions">
@@ -2191,7 +2361,7 @@ async function renderProposalModal(view) {
     </div>` : "";
     return `<article class="proposalCard">
       <div class="proposalCard__head"><div><div class="proposalCard__title">${esc(proposalKindTitle(proposal.kind))}</div><div class="proposalCard__meta">${ownerView ? `${esc(proposal.user_email || "Аккаунт")} · ` : ""}${esc(proposalDateLabel(proposal.created_at))}</div></div><span class="proposalStatus ${proposalStatusClass(status)}">${esc(proposalStatusTitle(status, proposal.kind))}</span></div>
-      <div class="proposalCard__body">${detail}${proposal.kind !== "report" && proposal.description ? `<div><strong>Описание:</strong><br>${esc(proposal.description).replace(/\r?\n/g, "<br>")}</div>` : ""}${proposal.review_note ? `<div><strong>Комментарий владельца:</strong><br>${esc(proposal.review_note).replace(/\r?\n/g, "<br>")}</div>` : ""}${imageHtml}</div>${actions}
+      <div class="proposalCard__body">${detail}${preview}${proposal.kind !== "report" && proposal.description ? `<div><strong>Описание:</strong><br>${esc(proposal.description).replace(/\r?\n/g, "<br>")}</div>` : ""}${proposal.review_note ? `<div><strong>Комментарий владельца:</strong><br>${esc(proposal.review_note).replace(/\r?\n/g, "<br>")}</div>` : ""}${imageHtml}</div>${actions}
     </article>`;
   }).join("");
   openModal(ownerView ? "Предложения игроков" : "Мои предложения", `
@@ -2200,6 +2370,14 @@ async function renderProposalModal(view) {
     <div class="formActions"><button class="btn btn--ghost" type="button" id="proposalRefreshBtn">Обновить</button><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
   `);
   activeProposalView = view;
+  if (ownerView) {
+    $modalBody?.querySelectorAll(".proposalMapPreview__stage[data-proposal-preview]").forEach(stage => {
+      const proposal = proposals.find(item => String(item.id) === stage.getAttribute("data-proposal-preview"));
+      if (!proposal) return;
+      const point = proposal.point_id ? rawPoints.find(item => String(item.id) === String(proposal.point_id)) : null;
+      mountProposalMapPreview(stage.parentElement, proposal, point);
+    });
+  }
   document.getElementById("proposalRefreshBtn")?.addEventListener("click", () => { void renderProposalModal(view); });
   $modalBody?.querySelectorAll("button[data-proposal-review]").forEach(button => {
     button.addEventListener("click", () => {
@@ -2460,6 +2638,7 @@ document.addEventListener("keydown", (e) => {
     closeImageViewer();
     closeModal();
     closeMarkerMenu();
+    cancelProposalMoveMode();
   }
 });
 
@@ -2507,6 +2686,7 @@ document.addEventListener("click", event => {
   if ($markerMenu?.classList.contains("markerMenu--open") && !$markerMenu.contains(event.target)) closeMarkerMenu();
 });
 map.on("contextmenu", openMarkerMenu);
+$proposalMoveCancel?.addEventListener("click", cancelProposalMoveMode);
 
 function openCategoryEditor(cat) {
   const currentTitle = getCategoryTitle(cat);

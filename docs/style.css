@@ -249,9 +249,6 @@ button{color:inherit}
 /* Community proposals */
 .proposalBell svg{width:20px;height:20px}
 .proposalFormHint{margin:-3px 0 12px;padding:10px 11px;border:1px solid rgba(154,104,232,.2);border-radius:11px;background:rgba(57,37,77,.18);color:#b6a8c7;font-size:10px;line-height:1.45}
-.proposalCoordinates{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:5px}
-.proposalCoordinates>div{display:grid;gap:6px;min-width:0}
-.proposalCoordinates input{margin-top:0}
 .proposalAttachmentPreview{display:block;max-width:min(100%,340px);max-height:210px;object-fit:contain;margin-top:8px;border:1px solid #3b3047;border-radius:11px;background:#0d0b12}
 .proposalList{display:grid;gap:11px}
 .proposalCard{padding:13px;border:1px solid #382d44;border-radius:14px;background:linear-gradient(145deg,rgba(31,24,41,.82),rgba(17,14,23,.9))}
@@ -274,13 +271,41 @@ button{color:inherit}
 .proposalDiff__new{color:#e3d4f4}
 .popupProposalActions{display:grid;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12)}
 .popupProposalActions .btn{width:100%;text-align:left}
+.proposalMoveRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 11px;border:1px solid #3b3047;border-radius:12px;background:#100d16}
+.proposalMoveRow>div{display:grid;gap:3px;min-width:0}
+.proposalMoveRow b{font-size:11px;color:#e3d8ee}
+.proposalMoveRow span{font-size:10px;color:#9e92ac}
+.proposalMoveRow .btn{flex:0 0 auto;min-width:92px}
+.proposalMoveMode{position:fixed;z-index:14000;top:104px;left:50%;transform:translateX(-50%);width:min(430px,calc(100vw - 24px));display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px;border:1px solid #73509a;border-radius:15px;background:rgba(22,16,30,.97);box-shadow:0 16px 46px rgba(0,0,0,.55);backdrop-filter:blur(14px)}
+.proposalMoveMode[hidden]{display:none!important}
+.proposalMoveMode>div{display:grid;gap:3px;min-width:0}
+.proposalMoveMode b{font-size:11px;color:#eadcf8}
+.proposalMoveMode span,.proposalMoveMode small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b5a7c3;font-size:10px}
+.proposalMoveMode small{color:#a687c4;font-size:9px}
+.proposalMoveGhost{filter:grayscale(1);opacity:.9;cursor:grab!important}
+.proposalMoveGhost:active{cursor:grabbing!important}
+.proposalMapPreview{width:100%;margin:2px 0}
+.proposalMapPreview__stage{position:relative;width:100%;height:156px;overflow:hidden;border:1px solid #453651;border-radius:12px;background-color:#0a0810;background-repeat:no-repeat;box-shadow:inset 0 0 24px rgba(0,0,0,.28)}
+.proposalMapPreview__connector{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.proposalMapPreview__connector line{stroke:#d9b8ff;stroke-width:2;stroke-dasharray:4 4;opacity:.92}
+.proposalMapPreview__marker{position:absolute;z-index:2;width:31px;height:31px;display:grid;place-items:center;transform:translate(-50%,-50%);border:2px solid #e8def1;border-radius:50%;background:#19151e;box-shadow:0 2px 9px rgba(0,0,0,.8)}
+.proposalMapPreview__marker img{width:23px;height:23px;object-fit:contain}
+.proposalMapPreview__marker--old{z-index:2;border-color:#aaa;background:#514e56;opacity:.86;filter:grayscale(1)}
+.proposalMapPreview__marker--new{z-index:3;border-color:#d5b3ff;background:#281a38;box-shadow:0 0 0 3px rgba(173,117,232,.24),0 3px 12px rgba(0,0,0,.75)}
+.proposalMapPreview__dot{width:12px;height:12px;border-radius:50%;background:var(--proposal-marker-color);box-shadow:0 0 0 2px rgba(255,255,255,.5)}
+.proposalMapPreview__marker small{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);padding:2px 5px;border:1px solid rgba(255,255,255,.16);border-radius:5px;background:rgba(9,7,12,.9);color:#e8e0ef;font-size:8px;font-weight:800;white-space:nowrap;filter:none}
+.proposalMapPreview__legend{display:flex;justify-content:center;gap:16px;padding-top:6px;color:#a89bb4;font-size:9px}
+.proposalMapPreview__legend span{display:inline-flex;align-items:center;gap:5px}
+.proposalMapPreview__legendDot{width:8px;height:8px;border-radius:50%;background:#999;filter:grayscale(1)}
+.proposalMapPreview__legendDot--new{background:#bd90eb;filter:none}
 
 @media(max-width:600px){
   .proposalCard{padding:10px}
   .proposalCard__head{gap:7px}
   .proposalCard__actions{justify-content:stretch}
   .proposalCard__actions .btn{flex:1}
-  .proposalCoordinates{gap:7px}
+  .proposalMoveMode{top:82px;padding:10px 11px}
+  .proposalMapPreview__stage{height:140px}
 }
 
 @media(max-width:900px){

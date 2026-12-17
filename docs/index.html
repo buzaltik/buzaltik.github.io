@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-17-7" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-17-8" />
 </head>
 <body>
   <div class="layout">
@@ -125,6 +125,11 @@
     <div id="markerMenuFoot" class="markerMenu__foot">Выберите категорию, чтобы поставить метку</div>
   </div>
 
+  <div id="proposalMoveMode" class="proposalMoveMode" role="status" aria-live="polite" hidden>
+    <div><b>Перенос метки</b><span>Перетащите серую метку. После отпускания вернётся форма</span><small id="proposalMoveModeName"></small></div>
+    <button id="proposalMoveCancel" class="btn btn--ghost" type="button">Назад к предложению</button>
+  </div>
+
   <div id="adminModal" class="modal" aria-hidden="true">
     <div class="modal__backdrop" data-close></div>
     <div class="modal__card" role="dialog" aria-modal="true" aria-labelledby="adminModalTitle">
@@ -158,6 +163,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-17-8"></script>
+  <script src="./app.js?v=2026-12-17-9"></script>
 </body>
 </html>
