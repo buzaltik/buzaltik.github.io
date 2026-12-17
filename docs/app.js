@@ -2765,6 +2765,7 @@ function deleteCategory(cat) {
   delete categoryFolderAssignments[cat];
   categoryOrder = categoryOrder.filter(c => c !== cat);
   enabledCategories.delete(cat);
+  userForcedNone = enabledCategories.size === 0;
   for (const preset of categoryPresets) {
     preset.categories = preset.categories.filter(category => category !== cat);
   }
