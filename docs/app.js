@@ -1590,6 +1590,7 @@ async function receiveRealtimeMapState() {
   const finalLocalView = applyMapOperationsToPayload(rebased, duringRebase);
   applyCloudMapPayload(finalLocalView);
   persistCloudPayloadLocally();
+  if (pending.length) scheduleCloudSave();
 }
 function persistCloudPayloadLocally() {
   localStorage.setItem(STORAGE_POINTS, JSON.stringify(rawPoints));
