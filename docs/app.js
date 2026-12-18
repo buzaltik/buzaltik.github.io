@@ -906,6 +906,8 @@ function getImageSize(src) {
 }
 
 function setMapImage(src, width, height, remapPoints = false) {
+  // Replacing a background during Realtime hydration must not reset the editor's viewport.
+  const previousView = mapOverlay ? { center: map.getCenter(), zoom: map.getZoom() } : null;
   const oldWidth = IMG_W;
   const oldHeight = IMG_H;
   if (remapPoints && oldWidth > 0 && oldHeight > 0) {
@@ -919,7 +921,8 @@ function setMapImage(src, width, height, remapPoints = false) {
   bounds = [[0, 0], [IMG_H, IMG_W]];
   if (mapOverlay) map.removeLayer(mapOverlay);
   mapOverlay = L.imageOverlay(src, bounds, { interactive: false }).addTo(map);
-  map.fitBounds(bounds);
+  if (previousView && !remapPoints) map.setView(previousView.center, previousView.zoom, { animate: false });
+  else map.fitBounds(bounds);
   map.setMaxBounds(bounds);
   map.options.maxBoundsViscosity = 1.0;
 }
@@ -1804,14 +1807,20 @@ function collectUnqueuedLocalChanges(base, pendingOperations, localPayload) {
 function buildMapOperations(base, next) {
   const operations = [];
   if (!base || !next) return operations;
+  // Only compare fields supported by the point-patch RPC. Loaded points are normalized
+  // for rendering (defaults, parsed loot, legacy properties); comparing whole objects
+  // turns those harmless shape differences into hundreds of fake edits.
+  const pointFields = ["name", "desc", "category", "descriptionImage", "markerIcon", "loot", "x", "y"];
   const beforePoints = new Map((base.points || []).map(point => [point.id, point]));
   const afterPoints = new Map((next.points || []).map(point => [point.id, point]));
   for (const [id, point] of afterPoints) {
     const previous = beforePoints.get(id);
     if (!previous) { operations.push({ operation_id: crypto.randomUUID(), type: "point_add", point }); continue; }
     const changes = {}, baseFields = {}, basePresent = [], remove = [];
-    for (const key of new Set([...Object.keys(previous), ...Object.keys(point)])) {
-      if (key === "id" || JSON.stringify(previous[key]) === JSON.stringify(point[key])) continue;
+    for (const key of pointFields) {
+      const beforeValue = previous[key] ?? (key === "name" || key === "desc" ? "" : key === "category" ? "building" : key === "loot" ? [] : key === "x" || key === "y" ? undefined : null);
+      const afterValue = point[key] ?? (key === "name" || key === "desc" ? "" : key === "category" ? "building" : key === "loot" ? [] : key === "x" || key === "y" ? undefined : null);
+      if (JSON.stringify(beforeValue) === JSON.stringify(afterValue)) continue;
       const hasNext = Object.prototype.hasOwnProperty.call(point, key);
       const hadBase = Object.prototype.hasOwnProperty.call(previous, key);
       changes[key] = hasNext ? point[key] : null;
