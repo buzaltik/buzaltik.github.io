@@ -172,7 +172,7 @@ BEGIN
   IF state->>'mapBackground' <> 'mapBackground' THEN
     RAISE EXCEPTION 'mapBackground patch from explicit null failed: %', state;
   END IF;
-END $;
+END $$;
 
 DO $
 DECLARE
@@ -201,6 +201,6 @@ BEGIN
   IF state#>>'{categoryFolderAssignments,remote-category}' IS NOT NULL THEN
     RAISE EXCEPTION 'assignment to deleted folder remains';
   END IF;
-END $;
+END $$;
 
 SELECT 'map sync PostgreSQL integration tests passed' AS result;
