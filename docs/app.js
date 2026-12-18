@@ -2889,9 +2889,9 @@ async function openContributorLeaderboard() {
   $modalBody.innerHTML = `
     <div class="contributorIntro">Участники, чьи предложения по добавлению и исправлению меток были приняты владельцем карты.</div>
     <div class="contributorList">${rows.map((row, index) => `
-      <div class="contributorRow ${currentUser && row.user_id === currentUser.id ? "contributorRow--self" : ""}">
+      <div class="contributorRow ${currentUser && row.is_self ? "contributorRow--self" : ""}">
         <span class="contributorRank">${medals[index] || (index + 1)}</span>
-        <div class="contributorIdentity"><strong>${esc(row.nickname)}</strong>${currentUser && row.user_id === currentUser.id ? '<span>Это вы</span>' : ""}</div>
+        <div class="contributorIdentity"><strong>${esc(row.nickname)}</strong>${currentUser && row.is_self ? '<span>Это вы</span>' : ""}</div>
         <strong class="contributorScore">${Number(row.accepted_count) || 0}</strong>
       </div>`).join("")}</div>
     <div class="helpText contributorFootnote">Учитываются только принятые предложения на добавление и исправление меток. Жалобы и отклонённые предложения не начисляют баллы.</div>
