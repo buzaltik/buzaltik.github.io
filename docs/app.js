@@ -1506,7 +1506,7 @@ async function saveCloudStateOnce() {
   } catch (error) {
     console.error("Не удалось сохранить изменения общей карты:", error);
     lastCloudSaveError = String(error && error.message || error || "Неизвестная ошибка");
-    if (lastCloudSaveError.includes("MAP_FIELD_CONFLICT") || lastCloudSaveError.includes("MAP_SECTION_CONFLICT")) {
+    if (["MAP_FIELD_CONFLICT", "MAP_SECTION_CONFLICT", "MAP_DELETE_CONFLICT", "MAP_POINT_ADD_CONFLICT"].some(code => lastCloudSaveError.includes(code))) {
       localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({ operations: readMapOperationQueue(), payload: currentMapPayload(), savedAt: new Date().toISOString() }));
       lastCloudSaveError = "Конфликт одного поля. Изменения остались в локальной очереди.";
     }
