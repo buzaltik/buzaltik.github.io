@@ -444,6 +444,8 @@ try {
     openProposalForm("edit", { point });
   });
   await contributorPage.locator("#proposalLootInput").waitFor({ state: "visible", timeout: 10000 });
+  assert.equal(await contributorPage.locator("#proposalLootSuggestions").count(), 0,
+    "The correction form must not offer a resource/item name dropdown");
   await contributorPage.locator("#proposalLootInput").fill("Browser suggested ore");
   await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
