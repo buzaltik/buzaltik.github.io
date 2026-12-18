@@ -1948,10 +1948,16 @@ async function receiveRealtimeMapState() {
     return;
   }
   const syncSequence = ++realtimeMapSyncSequence;
-  // Capture the last acknowledged base before fetching. fetchCloudMapState must
-  // never advance this base implicitly: doing so would turn a real concurrent
-  // same-field edit into a fresh, apparently conflict-free patch.
-  const previousBase = cloudSyncedPayload ? JSON.parse(JSON.stringify(cloudSyncedPayload)) : null;
+  // Capture the last acknowledged base before fetching. If it is not in
+  // memory yet (for example, first Realtime event after an offline startup),
+  // restore it from IndexedDB or use the known published baseline.
+  // fetchCloudMapState must never advance this base implicitly: doing so would
+  // turn a real concurrent same-field edit into a conflict-free patch.
+  let previousBase = cloudSyncedPayload ? JSON.parse(JSON.stringify(cloudSyncedPayload)) : await readCloudSyncedPayload();
+  if (!previousBase && initialMapBaselineAvailable && initialMapState) {
+    previousBase = JSON.parse(JSON.stringify(initialMapState));
+  }
+  if (previousBase && !cloudSyncedPayload) cloudSyncedPayload = JSON.parse(JSON.stringify(previousBase));
   const localPayload = currentMapPayload();
   const payload = await fetchCloudMapState();
   if (!payload || syncSequence !== realtimeMapSyncSequence) return;
