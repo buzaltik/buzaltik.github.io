@@ -207,7 +207,7 @@ button{color:inherit}
 .journalActionNotice{color:#ffd0b6;font-size:10px;line-height:1.45}
 .journalEntries{display:grid;gap:8px}
 .journalEntries__empty{padding:13px;border:1px dashed #342a40;border-radius:11px;color:#bca49a;font-size:10px;text-align:center}
-.undoMove{position:absolute;z-index:700;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid rgba(201,168,255,.34);border-radius:12px;background:rgba(20,16,27,.96);color:#fff1e8;box-shadow:0 8px 26px rgba(0,0,0,.42);font-size:11px;font-weight:760;cursor:pointer;backdrop-filter:blur(12px)}
+.undoMove{position:absolute;z-index:700;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 14px;border:1px solid rgba(255,153,91,.34);border-radius:12px;background:rgba(20,16,27,.96);color:#fff1e8;box-shadow:0 8px 26px rgba(0,0,0,.42);font-size:11px;font-weight:760;cursor:pointer;backdrop-filter:blur(12px)}
 .undoMove:hover{border-color:#e85a2c;background:#2c1e3c}
 .undoMove span{font-size:17px;line-height:1}
 .undoMove[hidden]{display:none!important}
@@ -463,7 +463,7 @@ button{color:inherit}
 
 .imageUploadProgress{position:relative;width:100%;height:7px;margin-top:8px;overflow:hidden;border:1px solid rgba(255,111,55,.16);border-radius:999px;background:#211a2b}
 .imageUploadProgress[hidden]{display:none!important}
-.imageUploadProgress span{position:absolute;inset:0 auto 0 -42%;width:42%;border-radius:inherit;background:linear-gradient(90deg,#8c5ac8,#d6b3ff,#8c5ac8);animation:imageUploadIndeterminate 1.15s ease-in-out infinite}
+.imageUploadProgress span{position:absolute;inset:0 auto 0 -42%;width:42%;border-radius:inherit;background:linear-gradient(90deg,#e85a2c,#ffd0b6,#e85a2c);animation:imageUploadIndeterminate 1.15s ease-in-out infinite}
 .imageUploadProgress--done span{left:0;width:100%;background:#65bd86;animation:none}
 .imageUploadProgress--error span{left:0;width:100%;background:#d66b80;animation:none}
 @keyframes imageUploadIndeterminate{0%{left:-42%}100%{left:100%}}
