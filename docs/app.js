@@ -2969,7 +2969,7 @@ function openSnakeGame() {
     pauseBtn.textContent="Пауза";startBtn.textContent="Игра идёт";
     snakeGameLastTime=0;snakeGameFrame=requestAnimationFrame(loop);
   }
-  startBtn.addEventListener("click",()=>snakeGameState?.running?null:snakeGameState && !snakeGameState.over && !snakeGameState.running && snakeGameState.score>0?resume():start());
+  startBtn.addEventListener("click",()=>{if(snakeGameState?.running)return;if(snakeGameState && !snakeGameState.over)resume();else start();});
   pauseBtn.addEventListener("click",()=>snakeGameState?.running?pause():resume());
   document.getElementById("snakeRestartBtn")?.addEventListener("click",()=>{reset();start();});
   document.querySelectorAll("[data-snake-dir]").forEach(btn=>btn.addEventListener("click",()=>setDirection(btn.dataset.snakeDir)));
