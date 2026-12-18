@@ -117,12 +117,8 @@ jobs:
           fi
           wait "$EDITOR_A_PID"
 
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
-            DO \$\$
-            BEGIN
-              IF (SELECT payload#>>'{points,0,name}' FROM public.map_state WHERE id='main') <> 'Editor A' THEN
-                RAISE EXCEPTION 'concurrent update did not preserve editor A value';
-              END IF;
-            END
-            \$\$;
-          "
+          FINAL_POINT_NAME=$(psql "$DATABASE_URL" -At -c "SELECT payload#>>'{points,0,name}' FROM public.map_state WHERE id='main';")
+          if [ "$FINAL_POINT_NAME" != "Editor A" ]; then
+            echo "Concurrent update did not preserve editor A value; found: $FINAL_POINT_NAME"
+            exit 1
+          fi
