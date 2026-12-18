@@ -1337,10 +1337,57 @@ async function uploadPendingAssets() {
   }
 }
 
+const MAP_SYNC_DB_NAME = "buzmap-sync-v1";
+let mapSyncDbPromise = null;
+function openMapSyncDb() {
+  if (!("indexedDB" in window)) return Promise.reject(new Error("IndexedDB недоступна"));
+  if (!mapSyncDbPromise) mapSyncDbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(MAP_SYNC_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains("state")) db.createObjectStore("state");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Не удалось открыть IndexedDB"));
+  });
+  return mapSyncDbPromise;
+}
 function readMapOperationQueue() {
   try { const value = JSON.parse(localStorage.getItem(STORAGE_MAP_OP_QUEUE) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
 }
-function writeMapOperationQueue(queue) { localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue)); }
+async function writeMapOperationQueue(queue) {
+  // localStorage остаётся синхронной аварийной копией, IndexedDB — долговременным хранилищем очереди.
+  localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue));
+  try {
+    const db = await openMapSyncDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("state", "readwrite");
+      tx.objectStore("state").put(queue, "pendingOperations");
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("Не удалось записать очередь в IndexedDB"));
+      tx.onabort = () => reject(tx.error || new Error("Запись очереди в IndexedDB отменена"));
+    });
+  } catch (error) {
+    console.warn("Очередь синхронизации сохранена в localStorage; IndexedDB недоступна:", error);
+  }
+}
+async function hydrateMapOperationQueue() {
+  try {
+    const db = await openMapSyncDb();
+    const stored = await new Promise((resolve, reject) => {
+      const tx = db.transaction("state", "readonly");
+      const request = tx.objectStore("state").get("pendingOperations");
+      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+      request.onerror = () => reject(request.error);
+    });
+    const merged = new Map([...stored, ...readMapOperationQueue()].map(operation => [operation.operation_id, operation]));
+    const queue = [...merged.values()];
+    localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue));
+    return queue;
+  } catch {
+    return readMapOperationQueue();
+  }
+}
 function buildMapOperations(base, next) {
   const operations = [];
   if (!base || !next) return operations;
@@ -1400,6 +1447,7 @@ async function saveCloudStateOnce() {
   try {
     lastCloudSaveError = "";
     await uploadPendingAssets();
+    await hydrateMapOperationQueue();
     const nextPayload = currentMapPayload();
     if (!cloudSyncedPayload) {
       const latest = await fetchCloudMapState();
@@ -1411,7 +1459,7 @@ async function saveCloudStateOnce() {
     const known = new Set(pending.map(item => item.operation_id));
     for (const item of fresh) if (!known.has(item.operation_id)) pending.push(item);
     if (!pending.length) { setSyncStatus("Нет новых изменений"); return true; }
-    writeMapOperationQueue(pending);
+    await writeMapOperationQueue(pending);
     setSyncStatus("Отправляю " + pending.length + " отдельных изменений…");
     for (let offset = 0; offset < pending.length; offset += 200) {
       const batch = pending.slice(offset, offset + 200);
@@ -1420,7 +1468,7 @@ async function saveCloudStateOnce() {
       if (!result.data || !result.data.ok) throw new Error("Сервер не подтвердил изменения.");
       mapRevision = Number(result.data.revision) || mapRevision;
     }
-    writeMapOperationQueue([]);
+    await writeMapOperationQueue([]);
     cloudSyncedPayload = JSON.parse(JSON.stringify(nextPayload));
     localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     lootCatalogNeedsPersist = false;
