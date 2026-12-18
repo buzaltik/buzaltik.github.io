@@ -174,18 +174,16 @@ const { error: removeError } = await editorClient.storage.from("map-assets").rem
 assert.ifError(removeError);
 
 let realtimeEvent = null;
-let realtimeResolve;
-let realtimeReject;
+let realtimeResolve = null;
 const channel = editorClient
   .channel(`atlas-ci-${id}`)
   .on("postgres_changes", {
-    event: "*",
+    event: "UPDATE",
     schema: "public",
-    table: "map_state",
-    filter: "id=eq.main"
+    table: "map_state"
   }, payload => {
     realtimeEvent = payload;
-    realtimeResolve(payload);
+    realtimeResolve?.(payload);
   });
 
 const subscribeStatus = await new Promise((resolve, reject) => {
@@ -203,21 +201,35 @@ const subscribeStatus = await new Promise((resolve, reject) => {
 assert.equal(subscribeStatus, "SUBSCRIBED");
 console.log("Realtime channel subscribed.");
 
-const realtimeReceived = new Promise((resolve, reject) => {
-  realtimeResolve = resolve;
-  realtimeReject = reject;
-});
-const realtimeTimer = setTimeout(async () => {
-  const { data: latest, error: latestError } = await admin
-    .from("map_state")
-    .select("payload,revision")
-    .eq("id", "main")
-    .single();
-  realtimeReject(new Error(
-    `Realtime event timed out; diagnostic read: ${JSON.stringify({ latest, latestError: latestError?.message, received: !!realtimeEvent })}`
-  ));
-}, 25000);
+function waitForRealtimeEvent(timeoutMs, label) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (realtimeResolve === wrappedResolve) realtimeResolve = null;
+      reject(new Error(`Realtime ${label} event timed out`));
+    }, timeoutMs);
+    const wrappedResolve = payload => {
+      clearTimeout(timer);
+      if (realtimeResolve === wrappedResolve) realtimeResolve = null;
+      resolve(payload);
+    };
+    realtimeResolve = wrappedResolve;
+  });
+}
 
+// First prove that the local Realtime service can deliver a table update at all.
+// This separates a transport/publication problem from a problem inside the RPC.
+const probePromise = waitForRealtimeEvent(15000, "direct table");
+const probeTimestamp = new Date().toISOString();
+const { error: probeError } = await admin
+  .from("map_state")
+  .update({ updated_at: probeTimestamp })
+  .eq("id", "main");
+assert.ifError(probeError);
+const probeEvent = await probePromise;
+assert.equal(new Date(probeEvent.new.updated_at).getTime(), new Date(probeTimestamp).getTime());
+console.log("Realtime direct map_state update received.");
+
+const operationRealtimePromise = waitForRealtimeEvent(15000, "operation RPC");
 const { error: realtimePatchError } = await ownerClient.rpc("apply_map_operations", {
   p_operations: [patchOperation({
     operationId: randomUUID(),
@@ -228,10 +240,9 @@ const { error: realtimePatchError } = await ownerClient.rpc("apply_map_operation
 });
 assert.ifError(realtimePatchError);
 
-const received = await realtimeReceived;
-clearTimeout(realtimeTimer);
+const received = await operationRealtimePromise;
 assert.equal(received.new.payload.points[0].desc, "Realtime verified");
-console.log("Realtime map_state update received.");
+console.log("Realtime map operation update received.");
 await editorClient.removeChannel(channel);
 await ownerClient.auth.signOut();
 await editorClient.auth.signOut();
