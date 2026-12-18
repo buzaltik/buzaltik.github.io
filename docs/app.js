@@ -1043,13 +1043,21 @@ function setSyncStatus(message, failed = false) {
   status.classList.toggle("hint--error", !!failed);
 }
 
-function setPointImageUploadStatus(message, failed = false) {
+function setPointImageUploadStatus(message, state = "working") {
   for (const id of ["pDescriptionImageStatus", "pMarkerIconStatus"]) {
     const status = document.getElementById(id);
-    if (!status) continue;
-    status.textContent = message;
-    status.classList.toggle("fileHelp--error", !!failed);
-    status.classList.toggle("fileHelp--success", !failed && /загружено|подготовлено/i.test(message));
+    const progress = document.getElementById(id + "Progress");
+    if (status) {
+      status.textContent = message;
+      status.classList.toggle("fileHelp--error", state === "error");
+      status.classList.toggle("fileHelp--success", state === "done");
+    }
+    if (progress) {
+      progress.hidden = state === "idle";
+      progress.classList.toggle("imageUploadProgress--done", state === "done");
+      progress.classList.toggle("imageUploadProgress--error", state === "error");
+      progress.setAttribute("aria-label", state === "done" ? "Загрузка завершена" : state === "error" ? "Ошибка загрузки" : "Идёт загрузка");
+    }
   }
 }
 
