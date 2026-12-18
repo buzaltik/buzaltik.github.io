@@ -179,7 +179,21 @@ async function signInAsEditor(page, userId, email, expectAdmin = false) {
     await page.locator("#adminToggle").click();
     await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
   } else {
-    await page.waitForFunction(() => editorAuthorized === true && isAdmin === false, null, { timeout: 10000 });
+    try {
+      await page.waitForFunction(() => editorAuthorized === true && isAdmin === false, null, { timeout: 10000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
+        editorAuthorized: typeof editorAuthorized !== "undefined" ? editorAuthorized : null,
+        isAdmin: typeof isAdmin !== "undefined" ? isAdmin : null,
+        currentRole: typeof currentRole !== "undefined" ? currentRole : null,
+        mapApproved: typeof mapApproved !== "undefined" ? mapApproved : null,
+        cloudReady: typeof cloudReady !== "undefined" ? cloudReady : null,
+        authNotice: document.getElementById("authNotice")?.textContent || "",
+        syncStatus: document.getElementById("syncStatus")?.textContent || ""
+      }));
+      throw new Error(`Atlas editor role state is unexpected: ${JSON.stringify(diagnostic)}; ${error.message}`);
+    }
   }
 }
 
@@ -412,8 +426,8 @@ try {
     ownerPage.evaluate(() => readMapOperationQueue().length === 0)
   );
 
-  // Registered users may suggest a loot item for an existing point.
-  // The suggestion must remain a proposal until the owner explicitly approves it.
+  // Loot edits are part of the existing point-correction proposal.
+  // There must not be a separate "suggest resource" action or proposal kind.
   await contributorPage.evaluate(() => {
     const point = rawPoints.find(item => item.id === "ci-point");
     if (!point) throw new Error("Contributor browser has not loaded the target point");
@@ -423,38 +437,56 @@ try {
         nickname: currentProfile?.nickname || null, cloudReady
       })}`);
     }
-    openProposalForm("loot", { point });
+    const popup = getPointPopupHtml(point);
+    if (popup.includes('data-point-proposal="loot"') || popup.includes("Предложить ресурс")) {
+      throw new Error("A separate loot proposal button is still present");
+    }
+    openProposalForm("edit", { point });
   });
-  await contributorPage.locator("#proposalName").waitFor({ state: "visible", timeout: 10000 });
-  await contributorPage.locator("#proposalName").fill("Browser suggested ore");
+  await contributorPage.locator("#proposalLootInput").waitFor({ state: "visible", timeout: 10000 });
+  await contributorPage.locator("#proposalLootInput").fill("Browser suggested ore");
+  await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
-  const lootProposal = await waitFor("the registered user's loot proposal to be stored", async () => {
+  await contributorPage.waitForTimeout(1500);
+  const proposalSubmissionDiagnostic = await contributorPage.evaluate(() => ({
+    notice: document.getElementById("proposalFormNotice")?.textContent || "",
+    modalTitle: document.getElementById("adminModalTitle")?.textContent || "",
+    lootItems: document.querySelectorAll("#proposalLootList .lootChip").length,
+    inputValue: document.getElementById("proposalLootInput")?.value || "",
+    userId: currentUser?.id || null,
+    profileNickname: currentProfile?.nickname || null
+  }));
+  if (proposalSubmissionDiagnostic.notice.startsWith("Не удалось")) {
+    throw new Error(`Browser correction submission failed: ${JSON.stringify(proposalSubmissionDiagnostic)}`);
+  }
+  const editProposal = await waitFor("the registered user's point correction with its proposed loot list to be stored", async () => {
     const { data, error } = await admin.from("map_proposals")
-      .select("id,kind,point_id,name,status")
-      .eq("kind", "loot")
+      .select("id,kind,point_id,name,status,loot_items")
+      .eq("kind", "edit")
       .eq("point_id", "ci-point")
-      .eq("name", "Browser suggested ore")
       .eq("status", "pending")
-      .limit(1);
+      .order("created_at", { ascending: false })
+      .limit(10);
     assert.ifError(error);
-    return data?.[0] || null;
+    return data?.find(item => Array.isArray(item.loot_items) && item.loot_items.includes("Browser suggested ore")) || null;
   }, 15000);
-  assert.equal(lootProposal.status, "pending");
-  assert.ok(!(await readMapState()).payload.points[0].loot?.includes("Browser suggested ore"),
-    "A loot proposal must not modify the public map before owner approval");
+  assert.equal(editProposal.status, "pending");
+  assert.ok(editProposal.loot_items.includes("Browser suggested ore"));
+  assert.ok(!(await readMapState()).payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
+    "A correction proposal must not modify the public map before owner approval");
 
   await ownerPage.evaluate(() => renderProposalModal("inbox"));
-  const approveLoot = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${lootProposal.id}"]`);
-  await approveLoot.waitFor({ state: "visible", timeout: 10000 });
+  const approveEdit = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${editProposal.id}"]`);
+  await approveEdit.waitFor({ state: "visible", timeout: 10000 });
   ownerPage.once("dialog", dialog => dialog.accept());
-  await approveLoot.click();
-  const lootApprovedState = await waitFor("owner approval to add the proposed loot item to the point", async () => {
+  await approveEdit.click();
+  const lootApprovedState = await waitFor("owner approval to apply the loot list from the point correction", async () => {
     const state = await readMapState();
     return state.payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore")
       ? state
       : null;
   }, 20000);
-  assert.ok(lootApprovedState.payload.points[0].loot.includes("Browser suggested ore"));
+  assert.ok(lootApprovedState.payload.points.find(item => item.id === "ci-point").loot.includes("Browser suggested ore"));
   await contributorPage.waitForFunction(() =>
     rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
   null, { timeout: 15000 });
