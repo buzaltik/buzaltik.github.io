@@ -1325,6 +1325,24 @@ function imageDataUrlToBlob(dataUrl) {
   return new Blob([bytes], { type: match[1] });
 }
 
+function hasPendingCloudAssets() {
+  const payload = currentMapPayload();
+  const referenced = new Set();
+  if (payload.mapBackground) referenced.add(payload.mapBackground);
+  for (const meta of Object.values(payload.categoryMeta || {})) {
+    if (typeof meta?.icon === "string" && cloudAssetPath(meta.icon)) referenced.add(meta.icon);
+  }
+  for (const point of payload.points || []) {
+    if (typeof point?.descriptionImage === "string" && cloudAssetPath(point.descriptionImage)) referenced.add(point.descriptionImage);
+    if (typeof point?.markerIcon === "string" && cloudAssetPath(point.markerIcon)) referenced.add(point.markerIcon);
+  }
+  return [...referenced].some(key => {
+    const value = assetCache.get(key);
+    if (typeof value !== "string" || !value.startsWith("data:")) return false;
+    try { return localStorage.getItem(`buzmap_asset_synced_v1:${key}`) !== "1"; }
+    catch { return true; }
+  });
+}
 async function uploadPendingAssets() {
   const payload = currentMapPayload();
   const referenced = new Set();
@@ -1735,7 +1753,9 @@ async function saveCloudState() {
 async function saveCloudStateOnce() {
   try {
     lastCloudSaveError = "";
-    await uploadPendingAssets();
+    // Queue map edits before any network-dependent asset upload. If the editor
+    // goes offline while uploading an image, the map operations are already
+    // durable and will be replayed after reconnect/reload.
     await hydrateMapOperationQueue();
     const nextPayload = currentMapPayload();
     if (!cloudSyncedPayload) {
@@ -1749,8 +1769,11 @@ async function saveCloudStateOnce() {
     const projectedPayload = applyMapOperationsToPayload(cloudSyncedPayload, pending);
     const fresh = buildMapOperations(projectedPayload, nextPayload);
     if (fresh.length) pending.push(...fresh);
+    if (pending.length) await writeMapOperationQueue(pending);
+    // Assets must be available in Storage before operations containing their
+    // references are submitted. An upload failure leaves the operation queue intact.
+    await uploadPendingAssets();
     if (!pending.length) { setSyncStatus("Нет новых изменений"); return true; }
-    await writeMapOperationQueue(pending);
     setSyncStatus("Отправляю " + pending.length + " отдельных изменений…");
     for (let offset = 0; offset < pending.length; offset += 200) {
       const batch = pending.slice(offset, offset + 200);
@@ -2019,7 +2042,7 @@ async function loadApprovedMapState() {
       buildCategories(rawPoints);
       applyFiltersAndRender();
       localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
-      if (editorAuthorized && (pendingConfig || recoveredLegacyConfig || lootCatalogNeedsPersist)) await saveCloudState();
+      if (editorAuthorized && (pendingConfig || recoveredLegacyConfig || lootCatalogNeedsPersist || hasPendingCloudAssets())) await saveCloudState();
       else setSyncStatus("Общая карта загружена");
     } else if (editorAuthorized && readPendingCategoryConfig()) {
       await saveCloudState();
@@ -3236,7 +3259,7 @@ async function init() {
   restoreEnabledCategorySelection();
   buildCategories(rawPoints);
   applyFiltersAndRender();
-  if (editorAuthorized && (!cloudPayload || restoredOperationQueue.length || pendingCategoryConfig || recoveredLegacyCategoryConfig || lootCatalogNeedsPersist)) {
+  if (editorAuthorized && (!cloudPayload || restoredOperationQueue.length || pendingCategoryConfig || recoveredLegacyCategoryConfig || lootCatalogNeedsPersist || hasPendingCloudAssets())) {
     await saveCloudState();
   }
 }
