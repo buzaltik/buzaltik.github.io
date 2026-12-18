@@ -1391,6 +1391,12 @@ async function hydrateMapOperationQueue() {
 function applyMapOperationsToPayload(base, operations) {
   const payload = JSON.parse(JSON.stringify(base || {}));
   payload.points = Array.isArray(payload.points) ? payload.points : [];
+  payload.categoryMeta = payload.categoryMeta && typeof payload.categoryMeta === "object" ? payload.categoryMeta : {};
+  payload.categoryFolderAssignments = payload.categoryFolderAssignments && typeof payload.categoryFolderAssignments === "object" ? payload.categoryFolderAssignments : {};
+  payload.categoryFolders = Array.isArray(payload.categoryFolders) ? payload.categoryFolders : [];
+  payload.categoryOrder = Array.isArray(payload.categoryOrder) ? payload.categoryOrder : [];
+  payload.lootCatalog = Array.isArray(payload.lootCatalog) ? payload.lootCatalog : [];
+  payload.changeLog = Array.isArray(payload.changeLog) ? payload.changeLog : [];
   for (const operation of operations || []) {
     if (operation.type === "point_add") {
       const id = operation.point?.id;
@@ -1399,11 +1405,51 @@ function applyMapOperationsToPayload(base, operations) {
       const point = payload.points.find(item => item.id === operation.point_id);
       if (!point) continue;
       for (const [key, value] of Object.entries(operation.changes || {})) {
-        if (value === null && (operation.remove || []).includes(key)) delete point[key];
+        if ((operation.remove || []).includes(key)) delete point[key];
         else point[key] = value;
       }
     } else if (operation.type === "point_delete") {
       payload.points = payload.points.filter(point => point.id !== operation.point_id);
+    } else if (operation.type === "category_meta_patch") {
+      const entry = { ...(payload.categoryMeta[operation.category_id] || {}) };
+      for (const [key, value] of Object.entries(operation.changes || {})) {
+        if ((operation.remove || []).includes(key)) delete entry[key];
+        else entry[key] = value;
+      }
+      payload.categoryMeta[operation.category_id] = entry;
+    } else if (operation.type === "category_meta_delete") {
+      delete payload.categoryMeta[operation.category_id];
+    } else if (operation.type === "folder_assignment") {
+      if (operation.action === "remove") delete payload.categoryFolderAssignments[operation.category_id];
+      else payload.categoryFolderAssignments[operation.category_id] = operation.folder_id;
+    } else if (operation.type === "category_folder_upsert") {
+      const index = payload.categoryFolders.findIndex(folder => folder.id === operation.folder.id);
+      if (index >= 0) payload.categoryFolders[index] = operation.folder;
+      else payload.categoryFolders.splice(Math.max(0, Math.min(operation.position ?? payload.categoryFolders.length, payload.categoryFolders.length)), 0, operation.folder);
+    } else if (operation.type === "category_folder_delete") {
+      payload.categoryFolders = payload.categoryFolders.filter(folder => folder.id !== operation.folder_id);
+    } else if (operation.type === "category_folder_reorder") {
+      const rank = new Map((operation.order || []).map((id, index) => [id, index]));
+      const known = payload.categoryFolders.filter(folder => rank.has(folder.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
+      const unknown = payload.categoryFolders.filter(folder => !rank.has(folder.id));
+      payload.categoryFolders = [...known, ...unknown];
+    } else if (operation.type === "loot_catalog_item") {
+      const exists = payload.lootCatalog.includes(operation.label);
+      if (operation.action === "remove") payload.lootCatalog = payload.lootCatalog.filter(item => item !== operation.label);
+      else if (!exists) payload.lootCatalog.push(operation.label);
+    } else if (operation.type === "category_order_item") {
+      payload.categoryOrder = payload.categoryOrder.filter(id => id !== operation.category_id);
+      if (operation.action === "add") payload.categoryOrder.splice(Math.max(0, Math.min(operation.position ?? payload.categoryOrder.length, payload.categoryOrder.length)), 0, operation.category_id);
+    } else if (operation.type === "category_order_reorder") {
+      const rank = new Map((operation.order || []).map((id, index) => [id, index]));
+      const known = payload.categoryOrder.filter(id => rank.has(id)).sort((a, b) => rank.get(a) - rank.get(b));
+      const unknown = payload.categoryOrder.filter(id => !rank.has(id));
+      payload.categoryOrder = [...known, ...unknown];
+    } else if (operation.type === "change_log_add") {
+      if (!payload.changeLog.some(entry => entry.id === operation.entry.id)) {
+        payload.changeLog.unshift(operation.entry);
+        payload.changeLog = payload.changeLog.slice(0, 100);
+      }
     } else if (operation.type === "payload_patch") {
       for (const [key, value] of Object.entries(operation.changes || {})) payload[key] = value;
     }
@@ -1431,9 +1477,79 @@ function buildMapOperations(base, next) {
     if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "point_patch", point_id: id, base: baseFields, base_present: basePresent, remove, changes });
   }
   for (const [id, point] of beforePoints) if (!afterPoints.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "point_delete", point_id: id, base_point: point });
-  const sections = ["categoryOrder","categoryMeta","lootCatalog","categoryFolders","categoryFolderAssignments","mapBackground","changeLog"];
+
+  // Category metadata is patched property-by-property so concurrent edits to
+  // separate properties of the same category can be applied independently.
+  const beforeMeta = base.categoryMeta || {}, afterMeta = next.categoryMeta || {};
+  for (const categoryId of new Set([...Object.keys(beforeMeta), ...Object.keys(afterMeta)])) {
+    const before = beforeMeta[categoryId], after = afterMeta[categoryId];
+    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    if (after === undefined) {
+      operations.push({ operation_id: crypto.randomUUID(), type: "category_meta_delete", category_id: categoryId, base_value: before });
+      continue;
+    }
+    const changes = {}, baseValues = {}, basePresent = [], remove = [];
+    for (const key of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
+      if (JSON.stringify(before?.[key]) === JSON.stringify(after?.[key])
+          && Object.prototype.hasOwnProperty.call(before || {}, key) === Object.prototype.hasOwnProperty.call(after || {}, key)) continue;
+      const had = Object.prototype.hasOwnProperty.call(before || {}, key);
+      const has = Object.prototype.hasOwnProperty.call(after || {}, key);
+      changes[key] = has ? after[key] : null;
+      if (had) { basePresent.push(key); baseValues[key] = before[key]; }
+      if (!has) remove.push(key);
+    }
+    operations.push({ operation_id: crypto.randomUUID(), type: "category_meta_patch", category_id: categoryId,
+      base_exists: before !== undefined, base_value: before || {}, base_values: baseValues,
+      base_present: basePresent, remove, changes });
+  }
+
+  const beforeAssignments = base.categoryFolderAssignments || {}, afterAssignments = next.categoryFolderAssignments || {};
+  for (const categoryId of new Set([...Object.keys(beforeAssignments), ...Object.keys(afterAssignments)])) {
+    const had = Object.prototype.hasOwnProperty.call(beforeAssignments, categoryId);
+    const has = Object.prototype.hasOwnProperty.call(afterAssignments, categoryId);
+    if (had === has && beforeAssignments[categoryId] === afterAssignments[categoryId]) continue;
+    operations.push({ operation_id: crypto.randomUUID(), type: "folder_assignment", category_id: categoryId,
+      base_present: had, base_value: had ? beforeAssignments[categoryId] : null,
+      action: has ? "set" : "remove", folder_id: has ? afterAssignments[categoryId] : null });
+  }
+
+  const beforeFolders = new Map((base.categoryFolders || []).map(folder => [folder.id, folder]));
+  const afterFolders = new Map((next.categoryFolders || []).map(folder => [folder.id, folder]));
+  for (const [id, folder] of afterFolders) {
+    const previous = beforeFolders.get(id);
+    if (!previous) operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_upsert", folder, base_exists: false, position: (next.categoryFolders || []).findIndex(item => item.id === id) });
+    else if (JSON.stringify(previous) !== JSON.stringify(folder)) operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_upsert", folder, base_exists: true, base_folder: previous });
+  }
+  for (const [id, folder] of beforeFolders) if (!afterFolders.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_delete", folder_id: id, base_folder: folder });
+  const baseFolderOrder = (base.categoryFolders || []).map(folder => folder.id);
+  const nextFolderOrder = (next.categoryFolders || []).map(folder => folder.id);
+  const commonFolders = new Set(baseFolderOrder.filter(id => nextFolderOrder.includes(id)));
+  if (baseFolderOrder.filter(id => commonFolders.has(id)).join("|") !== nextFolderOrder.filter(id => commonFolders.has(id)).join("|")) {
+    operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_reorder", base_order: baseFolderOrder, order: nextFolderOrder });
+  }
+
+  const beforeLoot = new Set(base.lootCatalog || []), afterLoot = new Set(next.lootCatalog || []);
+  for (const label of afterLoot) if (!beforeLoot.has(label)) operations.push({ operation_id: crypto.randomUUID(), type: "loot_catalog_item", action: "add", label });
+  for (const label of beforeLoot) if (!afterLoot.has(label)) operations.push({ operation_id: crypto.randomUUID(), type: "loot_catalog_item", action: "remove", label });
+
+  const beforeOrder = base.categoryOrder || [], afterOrder = next.categoryOrder || [];
+  for (const categoryId of beforeOrder) if (!afterOrder.includes(categoryId)) operations.push({ operation_id: crypto.randomUUID(), type: "category_order_item", action: "remove", category_id: categoryId });
+  for (const [position, categoryId] of afterOrder.entries()) if (!beforeOrder.includes(categoryId)) operations.push({ operation_id: crypto.randomUUID(), type: "category_order_item", action: "add", category_id: categoryId, position });
+  const commonCategories = new Set(beforeOrder.filter(id => afterOrder.includes(id)));
+  if (beforeOrder.filter(id => commonCategories.has(id)).join("|") !== afterOrder.filter(id => commonCategories.has(id)).join("|")) {
+    operations.push({ operation_id: crypto.randomUUID(), type: "category_order_reorder", base_order: beforeOrder, order: afterOrder });
+  }
+
+  const beforeLog = new Map((base.changeLog || []).map(entry => [entry.id, entry]));
+  for (const entry of next.changeLog || []) if (entry?.id && !beforeLog.has(entry.id)) {
+    operations.push({ operation_id: crypto.randomUUID(), type: "change_log_add", entry });
+  }
+
   const changes = {}, baseFields = {};
-  for (const key of sections) if (JSON.stringify(base[key]) !== JSON.stringify(next[key])) { changes[key] = next[key] === undefined ? null : next[key]; baseFields[key] = base[key] === undefined ? null : base[key]; }
+  if (JSON.stringify(base.mapBackground) !== JSON.stringify(next.mapBackground)) {
+    changes.mapBackground = next.mapBackground ?? null;
+    baseFields.mapBackground = base.mapBackground ?? null;
+  }
   if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "payload_patch", base: baseFields, changes });
   return operations;
 }
