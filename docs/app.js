@@ -4458,7 +4458,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
   if (!currentUser || !mapApproved || editorAuthorized) return;
   if (!currentProfile?.nickname) { openNicknameModal(true); return; }
   if (!["add", "edit", "report", "loot"].includes(kind)) return;
-  if ((kind === "edit" || kind === "report") && !point) return;
+  if ((kind === "edit" || kind === "report" || kind === "loot") && !point) return;
 
   const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить исправление" : kind === "loot" ? "Предложить ресурс для метки" : "Пожаловаться на метку";
   const isPointProposal = kind === "add" || kind === "edit";
@@ -4476,7 +4476,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       ${kind === "edit" ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : "Останется на текущем месте"}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕНЕСТИ</button></div>` : ""}
     ` : kind === "loot" ? `<div class="formRow"><label for="proposalName">Что добывается у этой метки?</label><input class="field" id="proposalName" maxlength="100" value="${esc(draft?.name || "")}" placeholder="Например: Редкий трофей" required></div><div class="helpText">Ресурс будет добавлен в список этой метки только после одобрения владельцем.</div>` : ""}
     <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(draft?.description ?? (kind === "edit" ? getPointDescription(point) : ""))}</textarea></div>
-    <div class="formRow"><label for="proposalImage">${kind === "report" ? "Скриншот к жалобе" : "Картинка к описанию"}</label><input class="field" id="proposalImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"><div class="fileHelp" id="proposalImageHelp">Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.</div><img id="proposalImagePreview" class="proposalAttachmentPreview" alt="Предпросмотр вложения" hidden></div>
+    ${kind !== "loot" ? `<div class="formRow"><label for="proposalImage">${kind === "report" ? "Скриншот к жалобе" : "Картинка к описанию"}</label><input class="field" id="proposalImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"><div class="fileHelp" id="proposalImageHelp">Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.</div><img id="proposalImagePreview" class="proposalAttachmentPreview" alt="Предпросмотр вложения" hidden></div>` : ""}
     <div id="proposalFormNotice" class="proposalNotice" role="status" aria-live="polite"></div>
     <div class="formActions"><button class="btn" type="button" id="proposalSubmitBtn">Отправить владельцу</button><button class="btn btn--ghost" type="button" data-close>Отмена</button></div>
   `);
