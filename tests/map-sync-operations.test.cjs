@@ -151,3 +151,16 @@ test("folder reorder retains a separate folder added by another editor", () => {
   const merged = applyMapOperationsToPayload(remote, operations);
   assert.deepEqual(clone(merged.categoryFolders.map(folder => folder.id)), ["f2", "fl", "f1", "fr"]);
 });
+
+test("keeping a local point edit restores the full point if the other editor deleted it", () => {
+  const base = { points: [{ id: "p1", name: "Old", desc: "Description", category: "medical", x: 10, y: 20 }] };
+  const local = clone(base);
+  local.points[0].name = "My edit";
+  const queue = buildMapOperations(base, local);
+  const remote = { points: [] };
+  const rebased = rebaseQueuedMapOperations(remote, queue);
+  assert.equal(rebased.length, 1);
+  assert.equal(rebased[0].type, "point_add");
+  const merged = applyMapOperationsToPayload(remote, rebased);
+  assert.deepEqual(clone(merged.points[0]), { id: "p1", name: "My edit", desc: "Description", category: "medical", x: 10, y: 20 });
+});
