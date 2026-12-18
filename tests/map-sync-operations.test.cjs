@@ -5,14 +5,14 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const source = fs.readFileSync(path.join(process.cwd(), "docs/app.js"), "utf8");
-const start = source.indexOf("function applyMapOperationsToPayload(base, operations) {");
+const start = source.indexOf("function normalizeMapOperationQueueRecord(value) {");
 const end = source.indexOf("\nfunction scheduleCloudSave()", start);
 assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/app.js");
 
 let sequence = 0;
 const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
-vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges };`, sandbox);
-const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges } = sandbox.mapSyncTestApi;
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord } = sandbox.mapSyncTestApi;
 const clone = value => JSON.parse(JSON.stringify(value));
 
 test("different fields of the same point combine without overwriting", () => {
@@ -271,4 +271,28 @@ test("local conflict choice restores a folder deleted remotely before restoring 
   const merged = applyMapOperationsToPayload(remote, rebased);
   assert.deepEqual(clone(merged.categoryFolders), [{ id: "f1", name: "Clinics" }]);
   assert.deepEqual(clone(merged.categoryFolderAssignments), { medical: "f1" });
+});
+
+test("a newer empty queue tombstone is not resurrected by a stale IndexedDB copy", () => {
+  const localClear = { format: "buzmap-operation-queue-v1", version: 8, queue: [] };
+  const staleDb = { format: "buzmap-operation-queue-v1", version: 7, queue: [{ operation_id: "already-saved" }] };
+  const selected = selectMapOperationQueueRecord(localClear, staleDb);
+  assert.deepEqual(clone(selected.queue), []);
+  assert.equal(selected.version, 8);
+});
+
+test("a newer IndexedDB queue wins over a stale localStorage copy", () => {
+  const staleLocal = { format: "buzmap-operation-queue-v1", version: 2, queue: [{ operation_id: "old" }] };
+  const indexed = { format: "buzmap-operation-queue-v1", version: 3, queue: [{ operation_id: "new" }] };
+  const selected = selectMapOperationQueueRecord(staleLocal, indexed);
+  assert.deepEqual(clone(selected.queue.map(operation => operation.operation_id)), ["new"]);
+  assert.equal(selected.version, 3);
+});
+
+test("legacy unversioned queues are merged once during migration", () => {
+  const local = [{ operation_id: "local" }];
+  const indexed = [{ operation_id: "indexed" }, { operation_id: "local" }];
+  const selected = selectMapOperationQueueRecord(local, indexed);
+  assert.equal(selected.legacy, true);
+  assert.deepEqual(clone(selected.queue.map(operation => operation.operation_id).sort()), ["indexed", "local"]);
 });
