@@ -15,8 +15,10 @@ const runId = randomUUID();
 const password = `Atlas-E2E-${randomUUID()}-aA9!`;
 const ownerEmail = `atlas-browser-owner-${runId}@example.test`;
 const editorEmail = `atlas-browser-editor-${runId}@example.test`;
+const contributorEmail = `atlas-browser-contributor-${runId}@example.test`;
 const ownerNickname = `Owner${runId.slice(0, 8)}`;
 const editorNickname = `Editor${runId.slice(0, 8)}`;
+const contributorNickname = `Contributor${runId.slice(0, 8)}`;
 
 const admin = createClient(apiUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false }
@@ -80,8 +82,10 @@ const server = createServer(async (req, res) => {
 let browser;
 let ownerId;
 let editorId;
+let contributorId;
 let ownerPage;
 let editorPage;
+let contributorPage;
 
 async function createConfirmedUser(email) {
   const { data, error } = await admin.auth.admin.createUser({
@@ -119,7 +123,7 @@ async function waitFor(description, check, timeoutMs = 15000) {
   throw new Error(`Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`);
 }
 
-async function signInAsEditor(page, userId, email) {
+async function signInAsEditor(page, userId, email, expectAdmin = false) {
   await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
   await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
   await page.waitForFunction(() => typeof openAuthModal === "function", null, { timeout: 20000 });
@@ -171,8 +175,29 @@ async function signInAsEditor(page, userId, email) {
     throw new Error(`Atlas browser sign-in did not establish editor access: ${JSON.stringify(diagnostic)}; ${error.message}`);
   }
 
-  await page.locator("#adminToggle").click();
-  await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+  if (expectAdmin) {
+    await page.locator("#adminToggle").click();
+    await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+  } else {
+    await page.waitForFunction(() => editorAuthorized === true && isAdmin === false, null, { timeout: 10000 });
+  }
+}
+
+async function signInAsRegisteredUser(page, userId, email) {
+  await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
+  await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
+  await page.locator("#authGateLogin").click();
+  await page.locator("#authEmail").fill(email);
+  await page.locator("#authPassword").fill(password);
+  await page.locator("#authSubmit").click();
+  await page.waitForFunction(expectedId => (
+    typeof currentUser !== "undefined"
+    && currentUser?.id === expectedId
+    && mapApproved === true
+    && editorAuthorized === false
+    && cloudReady === true
+    && Boolean(currentProfile?.nickname)
+  ), userId, { timeout: 30000 });
 }
 
 async function editMapField(page, field, value) {
@@ -200,9 +225,10 @@ async function readBrowserPoint(page) {
 try {
   const userIds = await Promise.all([
     createConfirmedUser(ownerEmail),
-    createConfirmedUser(editorEmail)
+    createConfirmedUser(editorEmail),
+    createConfirmedUser(contributorEmail)
   ]);
-  [ownerId, editorId] = userIds;
+  [ownerId, editorId, contributorId] = userIds;
 
   const { error: ownerRoleError } = await admin
     .from("map_editors")
@@ -224,9 +250,20 @@ try {
     .insert({ user_id: editorId, role: "editor" });
   assert.ifError(editorRoleError);
 
+  const { error: contributorApprovalError } = await admin
+    .from("map_access_requests")
+    .upsert({
+      user_id: contributorId,
+      status: "approved",
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: ownerId
+    });
+  assert.ifError(contributorApprovalError);
+
   const { error: profilesError } = await admin.from("map_profiles").upsert([
     { user_id: ownerId, nickname: ownerNickname },
-    { user_id: editorId, nickname: editorNickname }
+    { user_id: editorId, nickname: editorNickname },
+    { user_id: contributorId, nickname: contributorNickname }
   ], { onConflict: "user_id" });
   assert.ifError(profilesError);
 
@@ -239,6 +276,14 @@ try {
       category: "medical",
       x: 40,
       y: 40,
+      loot: []
+    }, {
+      id: "ci-point-second",
+      name: "Second browser point",
+      desc: "Second baseline description",
+      category: "medical",
+      x: 45,
+      y: 45,
       loot: []
     }],
     categoryOrder: ["medical"],
@@ -265,16 +310,20 @@ try {
   browser = await chromium.launch({ headless: true });
   const ownerContext = await browser.newContext();
   const editorContext = await browser.newContext();
+  const contributorContext = await browser.newContext();
   ownerPage = await ownerContext.newPage();
   editorPage = await editorContext.newPage();
+  contributorPage = await contributorContext.newPage();
 
   const pageErrors = [];
   ownerPage.on("pageerror", error => pageErrors.push(`owner: ${error.message}`));
   editorPage.on("pageerror", error => pageErrors.push(`editor: ${error.message}`));
+  contributorPage.on("pageerror", error => pageErrors.push(`contributor: ${error.message}`));
 
   await Promise.all([
-    signInAsEditor(ownerPage, ownerId, ownerEmail),
-    signInAsEditor(editorPage, editorId, editorEmail)
+    signInAsEditor(ownerPage, ownerId, ownerEmail, true),
+    signInAsEditor(editorPage, editorId, editorEmail, false),
+    signInAsRegisteredUser(contributorPage, contributorId, contributorEmail)
   ]);
 
   await Promise.all([
@@ -319,6 +368,96 @@ try {
     ]);
     return ownerQueue === 0 && editorQueue === 0;
   });
+
+  // Two different point editors can be saved back-to-back while the first
+  // network request is still in flight. Hold the first RPC, save the second
+  // point, then release the first request and require both descriptions on the
+  // server. This reproduces the rapid consecutive-save case from production.
+  await ownerPage.evaluate(() => {
+    const originalRpc = supabaseClient.rpc.bind(supabaseClient);
+    window.__firstMapSaveRpcStarted = false;
+    let releaseFirstRpc;
+    window.__releaseFirstMapSaveRpc = () => releaseFirstRpc?.();
+    let holdFirst = true;
+    supabaseClient.rpc = async (...args) => {
+      if (holdFirst && args[0] === "apply_map_operations") {
+        holdFirst = false;
+        window.__firstMapSaveRpcStarted = true;
+        await new Promise(resolve => { releaseFirstRpc = resolve; });
+      }
+      return originalRpc(...args);
+    };
+  });
+  await ownerPage.evaluate(() => openPointEditor("ci-point"));
+  await ownerPage.locator("#pDesc").fill("First rapid description");
+  await ownerPage.locator("#pSaveBtn").click();
+  await ownerPage.waitForFunction(() => window.__firstMapSaveRpcStarted === true, null, { timeout: 10000 });
+
+  await ownerPage.evaluate(() => openPointEditor("ci-point-second"));
+  await ownerPage.locator("#pDesc").fill("Second rapid description");
+  await ownerPage.locator("#pSaveBtn").click();
+  await ownerPage.evaluate(() => window.__releaseFirstMapSaveRpc?.());
+
+  const rapidSaveState = await waitFor("both consecutive point saves to reach the shared map", async () => {
+    const state = await readMapState();
+    const first = state.payload.points.find(item => item.id === "ci-point");
+    const second = state.payload.points.find(item => item.id === "ci-point-second");
+    return first?.desc === "First rapid description" && second?.desc === "Second rapid description"
+      ? state
+      : null;
+  }, 20000);
+  assert.equal(rapidSaveState.payload.points.find(item => item.id === "ci-point").desc, "First rapid description");
+  assert.equal(rapidSaveState.payload.points.find(item => item.id === "ci-point-second").desc, "Second rapid description");
+  await waitFor("the consecutive-save operation queue to clear", async () =>
+    ownerPage.evaluate(() => readMapOperationQueue().length === 0)
+  );
+
+  // Registered users may suggest a loot item for an existing point.
+  // The suggestion must remain a proposal until the owner explicitly approves it.
+  await contributorPage.evaluate(() => {
+    const point = rawPoints.find(item => item.id === "ci-point");
+    if (!point) throw new Error("Contributor browser has not loaded the target point");
+    if (!currentUser || !mapApproved || editorAuthorized || !currentProfile?.nickname) {
+      throw new Error(`Contributor proposal permissions are not ready: ${JSON.stringify({
+        user: Boolean(currentUser), mapApproved, editorAuthorized,
+        nickname: currentProfile?.nickname || null, cloudReady
+      })}`);
+    }
+    openProposalForm("loot", { point });
+  });
+  await contributorPage.locator("#proposalName").waitFor({ state: "visible", timeout: 10000 });
+  await contributorPage.locator("#proposalName").fill("Browser suggested ore");
+  await contributorPage.locator("#proposalSubmitBtn").click();
+  const lootProposal = await waitFor("the registered user's loot proposal to be stored", async () => {
+    const { data, error } = await admin.from("map_proposals")
+      .select("id,kind,point_id,name,status")
+      .eq("kind", "loot")
+      .eq("point_id", "ci-point")
+      .eq("name", "Browser suggested ore")
+      .eq("status", "pending")
+      .limit(1);
+    assert.ifError(error);
+    return data?.[0] || null;
+  }, 15000);
+  assert.equal(lootProposal.status, "pending");
+  assert.ok(!(await readMapState()).payload.points[0].loot?.includes("Browser suggested ore"),
+    "A loot proposal must not modify the public map before owner approval");
+
+  await ownerPage.evaluate(() => renderProposalModal("inbox"));
+  const approveLoot = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${lootProposal.id}"]`);
+  await approveLoot.waitFor({ state: "visible", timeout: 10000 });
+  ownerPage.once("dialog", dialog => dialog.accept());
+  await approveLoot.click();
+  const lootApprovedState = await waitFor("owner approval to add the proposed loot item to the point", async () => {
+    const state = await readMapState();
+    return state.payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore")
+      ? state
+      : null;
+  }, 20000);
+  assert.ok(lootApprovedState.payload.points[0].loot.includes("Browser suggested ore"));
+  await contributorPage.waitForFunction(() =>
+    rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
+  null, { timeout: 15000 });
 
   // Also exercise a true same-field collision through the actual editor UI.
   // One editor must retain its local operation and be offered an explicit
