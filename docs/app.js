@@ -479,6 +479,7 @@ let isAdmin = false;
 let cloudReady = false;
 let cloudSaveTimer = null;
 let mapRevision = 0;
+let cloudBasePayload = null;
 const STORAGE_CONFLICT_DRAFT = "buzmap_conflict_draft_v1";
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
@@ -1210,6 +1211,110 @@ function currentMapPayload() {
   };
 }
 
+function cloneMapValue(value) {
+  return value == null ? value : JSON.parse(JSON.stringify(value));
+}
+
+function mapValuesEqual(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+const MAP_MERGE_MISSING = Symbol("map-merge-missing");
+
+function mergeMapPointArrays(base, local, remote, path, conflicts) {
+  const toMap = list => new Map((Array.isArray(list) ? list : [])
+    .filter(point => point && typeof point.id === "string")
+    .map(point => [point.id, point]));
+  const baseMap = toMap(base);
+  const localMap = toMap(local);
+  const remoteMap = toMap(remote);
+  const ids = new Set([...baseMap.keys(), ...localMap.keys(), ...remoteMap.keys()]);
+  const merged = new Map();
+
+  for (const id of ids) {
+    const value = mergeMapValue(
+      baseMap.has(id) ? baseMap.get(id) : MAP_MERGE_MISSING,
+      localMap.has(id) ? localMap.get(id) : MAP_MERGE_MISSING,
+      remoteMap.has(id) ? remoteMap.get(id) : MAP_MERGE_MISSING,
+      path + "[id=" + id + "]",
+      conflicts
+    );
+    if (value !== MAP_MERGE_MISSING) merged.set(id, value);
+  }
+
+  const orderedIds = [
+    ...(Array.isArray(remote) ? remote : []).map(point => point?.id),
+    ...(Array.isArray(local) ? local : []).map(point => point?.id),
+    ...ids
+  ];
+  const seen = new Set();
+  return orderedIds.filter(id => typeof id === "string" && merged.has(id) && !seen.has(id) && seen.add(id))
+    .map(id => merged.get(id));
+}
+
+function mergeMapValue(base, local, remote, path, conflicts) {
+  if (mapValuesEqual(local, base)) return remote === MAP_MERGE_MISSING ? MAP_MERGE_MISSING : cloneMapValue(remote);
+  if (mapValuesEqual(remote, base)) return local === MAP_MERGE_MISSING ? MAP_MERGE_MISSING : cloneMapValue(local);
+  if (mapValuesEqual(local, remote)) return local === MAP_MERGE_MISSING ? MAP_MERGE_MISSING : cloneMapValue(local);
+
+  if (path === "points" && Array.isArray(local) && Array.isArray(remote)) {
+    return mergeMapPointArrays(base, local, remote, path, conflicts);
+  }
+
+  if (path === "changeLog" && Array.isArray(local) && Array.isArray(remote)) {
+    const entries = new Map();
+    for (const entry of [...remote, ...local]) {
+      if (entry && typeof entry.id === "string" && !entries.has(entry.id)) entries.set(entry.id, entry);
+    }
+    return [...entries.values()].sort((a, b) => String(b.at || "").localeCompare(String(a.at || ""))).slice(0, 100);
+  }
+
+  const isObject = value => value !== MAP_MERGE_MISSING && value !== null
+    && typeof value === "object" && !Array.isArray(value);
+  if (isObject(base) && isObject(local) && isObject(remote)) {
+    const result = {};
+    const keys = new Set([...Object.keys(base), ...Object.keys(local), ...Object.keys(remote)]);
+    for (const key of keys) {
+      const value = mergeMapValue(
+        Object.prototype.hasOwnProperty.call(base, key) ? base[key] : MAP_MERGE_MISSING,
+        Object.prototype.hasOwnProperty.call(local, key) ? local[key] : MAP_MERGE_MISSING,
+        Object.prototype.hasOwnProperty.call(remote, key) ? remote[key] : MAP_MERGE_MISSING,
+        path ? path + "." + key : key,
+        conflicts
+      );
+      if (value !== MAP_MERGE_MISSING) result[key] = value;
+    }
+    return result;
+  }
+
+  conflicts.push({
+    path: path || "(корень)",
+    base: base === MAP_MERGE_MISSING ? null : cloneMapValue(base),
+    local: local === MAP_MERGE_MISSING ? null : cloneMapValue(local),
+    remote: remote === MAP_MERGE_MISSING ? null : cloneMapValue(remote)
+  });
+  return remote === MAP_MERGE_MISSING ? MAP_MERGE_MISSING : cloneMapValue(remote);
+}
+
+function mergeConcurrentMapPayloads(base, local, remote) {
+  const conflicts = [];
+  const payload = mergeMapValue(base, local, remote, "", conflicts);
+  return { payload, conflicts };
+}
+
+function persistMergedMapPayload(payload) {
+  localStorage.setItem(STORAGE_POINTS, JSON.stringify(rawPoints));
+  localStorage.setItem(STORAGE_CAT_ORDER, JSON.stringify(categoryOrder));
+  localStorage.setItem(STORAGE_CAT_META, JSON.stringify(categoryMeta));
+  localStorage.setItem(STORAGE_CAT_FOLDERS, JSON.stringify(categoryFolders));
+  localStorage.setItem(STORAGE_CAT_ASSIGNMENTS, JSON.stringify(categoryFolderAssignments));
+  localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
+  localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
+  if (payload.mapBackground !== "mapBackground") {
+    localStorage.removeItem("buzmap_asset_synced_v1:mapBackground");
+  }
+}
+
 function persistPendingCategoryConfig() {
   localStorage.setItem(STORAGE_PENDING_CATEGORY_CONFIG, JSON.stringify({
     id: crypto.randomUUID(),
@@ -1380,33 +1485,75 @@ async function saveCloudStateOnce() {
     await uploadPendingAssets();
     if (hasPendingImages) setPointImageUploadStatus("Изображение загружено. Сохраняю метку…", "done");
     setSyncStatus("Сохраняю изменения общей карты…");
-    const payload = currentMapPayload();
+    let payload = currentMapPayload();
+    const basePayload = cloudBasePayload ? cloneMapValue(cloudBasePayload) : null;
     const pendingConfigId = readPendingCategoryConfig()?.id || null;
-    const { data: saveResult, error } = await supabaseClient.rpc("save_map_state_versioned", {
-      p_payload: payload,
-      p_expected_revision: mapRevision
-    });
-    if (error) throw error;
-    if (!saveResult?.ok) {
-      if (saveResult?.conflict) {
+    let mergedRemoteChanges = false;
+    let saveResult = null;
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const { data, error } = await supabaseClient.rpc("save_map_state_versioned", {
+        p_payload: payload,
+        p_expected_revision: mapRevision
+      });
+      if (error) throw error;
+      saveResult = data;
+      if (saveResult?.ok) break;
+      if (!saveResult?.conflict) throw new Error(saveResult?.message || "Сервер отклонил сохранение карты");
+
+      const remotePayload = await fetchCloudMapState();
+      const remoteRevision = mapRevision;
+      if (!basePayload || !remotePayload) {
         localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({
-          payload, expectedRevision: mapRevision,
-          remoteRevision: Number(saveResult.revision) || 0,
-          savedAt: new Date().toISOString()
+          payload, basePayload, remotePayload,
+          expectedRevision: Number(saveResult.revision) || 0,
+          remoteRevision, savedAt: new Date().toISOString()
         }));
-        const conflict = new Error("Карту уже изменил другой редактор. Ваши изменения сохранены локально и не затёрли чужие. Не обновляйте страницу; сначала нужно объединить изменения.");
+        const conflict = new Error("Обнаружен конфликт первой загрузки карты. Ваши изменения сохранены в локальном черновике; автоматическое объединение пока невозможно.");
         conflict.code = "MAP_VERSION_CONFLICT";
         throw conflict;
       }
-      throw new Error(saveResult?.message || "Сервер отклонил сохранение карты");
+
+      const merge = mergeConcurrentMapPayloads(basePayload, payload, remotePayload);
+      if (merge.conflicts.length) {
+        localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({
+          payload, basePayload, remotePayload, conflicts: merge.conflicts,
+          expectedRevision: mapRevision, remoteRevision,
+          savedAt: new Date().toISOString()
+        }));
+        const paths = merge.conflicts.slice(0, 5).map(item => item.path).join(", ");
+        const conflict = new Error("Не удалось автоматически объединить изменения в полях: " + paths + ". Обе версии сохранены в локальном черновике.");
+        conflict.code = "MAP_MERGE_CONFLICT";
+        throw conflict;
+      }
+
+      payload = merge.payload;
+      applyCloudMapPayload(payload);
+      await hydrateCloudAssets(payload);
+      persistMergedMapPayload(payload);
+      buildCategories(rawPoints);
+      applyFiltersAndRender();
+      mergedRemoteChanges = true;
     }
+
+    if (!saveResult?.ok) {
+      localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({
+        payload, basePayload, remotePayload: cloudBasePayload,
+        expectedRevision: mapRevision, savedAt: new Date().toISOString()
+      }));
+      const conflict = new Error("Карта продолжает изменяться другими редакторами. Ваши изменения сохранены локально; повторите сохранение через несколько секунд.");
+      conflict.code = "MAP_VERSION_CONFLICT";
+      throw conflict;
+    }
+
     mapRevision = Number(saveResult.revision) || mapRevision + 1;
+    cloudBasePayload = cloneMapValue(payload);
     if (pendingConfigId && readPendingCategoryConfig()?.id === pendingConfigId) {
       localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     }
     lootCatalogNeedsPersist = false;
     localStorage.removeItem(STORAGE_CONFLICT_DRAFT);
-    setSyncStatus("Общая карта сохранена");
+    setSyncStatus(mergedRemoteChanges ? "Изменения объединены и сохранены" : "Общая карта сохранена");
     return true;
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
@@ -1427,7 +1574,9 @@ async function fetchCloudMapState() {
   }
   supabaseSetupError = false;
   mapRevision = Number(data?.revision) || 0;
-  return data?.payload && typeof data.payload === "object" ? data.payload : null;
+  const payload = data?.payload && typeof data.payload === "object" ? data.payload : null;
+  cloudBasePayload = payload ? cloneMapValue(payload) : null;
+  return payload;
 }
 
 function receiveRealtimeChangeLog(payload) {
