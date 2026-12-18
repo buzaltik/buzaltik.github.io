@@ -4810,7 +4810,10 @@ async function reviewMapProposal(proposal, status, button) {
         if (!categoryOrder.includes(acceptedPoint.category)) categoryOrder.push(acceptedPoint.category);
       } else if (proposal.kind === "loot") {
         acceptedPoint = rawPoints.find(item => String(item.id) === String(proposal.point_id));
-        acceptedPoint.loot = parseLootItems([...(acceptedPoint.loot || []), proposal.name]);
+        if (getPointLoot(acceptedPoint).some(item => lootKey(item) === lootKey(proposal.name))) {
+          throw new Error("Этот ресурс уже указан у метки или в общей категории.");
+        }
+        acceptedPoint.loot = parseLootItems([...parseLootItems(acceptedPoint.loot), proposal.name]);
       } else {
         acceptedPoint = rawPoints.find(item => String(item.id) === String(proposal.point_id));
         acceptedPoint.name = proposal.name || acceptedPoint.name;
