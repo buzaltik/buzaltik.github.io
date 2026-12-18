@@ -483,6 +483,9 @@ let cloudSyncedPayload = null;
 let realtimeMapSyncSequence = 0;
 const STORAGE_MAP_OP_QUEUE = "buzmap_pending_operations_v1";
 const STORAGE_CONFLICT_DRAFT = "buzmap_conflict_draft_v1";
+function mapOperationQueueStorageKey() { return `${STORAGE_MAP_OP_QUEUE}:${currentUser?.id || "anonymous"}`; }
+function mapConflictDraftStorageKey() { return `${STORAGE_CONFLICT_DRAFT}:${currentUser?.id || "anonymous"}`; }
+function mapOperationQueueDbKey() { return `pendingOperations:${currentUser?.id || "anonymous"}`; }
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
 const cloudSaveWaiters = [];
@@ -1179,7 +1182,7 @@ function refreshMapConflictButton() {
   const parent = status?.parentElement;
   if (!parent) return;
   let button = document.getElementById("mapConflictResolveBtn");
-  const hasDraft = !!localStorage.getItem(STORAGE_CONFLICT_DRAFT);
+  const hasDraft = !!localStorage.getItem(mapConflictDraftStorageKey());
   if (!hasDraft) { button?.remove(); return; }
   if (!button) {
     button = document.createElement("button");
@@ -1373,7 +1376,7 @@ function openMapSyncDb() {
   return mapSyncDbPromise;
 }
 function readMapOperationQueue() {
-  try { const value = JSON.parse(localStorage.getItem(STORAGE_MAP_OP_QUEUE) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
+  try { const value = JSON.parse(localStorage.getItem(mapOperationQueueStorageKey()) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
 }
 async function writeMapOperationQueue(queue) {
   // Both stores are attempted independently: a quota error in localStorage
@@ -1381,7 +1384,7 @@ async function writeMapOperationQueue(queue) {
   let localSaved = false;
   let indexedSaved = false;
   try {
-    localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue));
+    localStorage.setItem(mapOperationQueueStorageKey(), JSON.stringify(queue));
     localSaved = true;
   } catch (error) {
     console.warn("Не удалось обновить резервную очередь в localStorage:", error);
@@ -1390,7 +1393,7 @@ async function writeMapOperationQueue(queue) {
     const db = await openMapSyncDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readwrite");
-      tx.objectStore("state").put(queue, "pendingOperations");
+      tx.objectStore("state").put(queue, mapOperationQueueDbKey());
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error || new Error("Не удалось записать очередь в IndexedDB"));
       tx.onabort = () => reject(tx.error || new Error("Запись очереди в IndexedDB отменена"));
@@ -1407,7 +1410,7 @@ async function hydrateMapOperationQueue() {
     const db = await openMapSyncDb();
     const stored = await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readonly");
-      const request = tx.objectStore("state").get("pendingOperations");
+      const request = tx.objectStore("state").get(mapOperationQueueDbKey());
       request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
       request.onerror = () => reject(request.error);
     });
@@ -1415,7 +1418,7 @@ async function hydrateMapOperationQueue() {
     // if one store missed an acknowledgement, its operations are safely replayed.
     const merged = new Map([...localQueue, ...stored].map(operation => [operation.operation_id, operation]));
     const queue = [...merged.values()];
-    try { localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue)); } catch {}
+    try { localStorage.setItem(mapOperationQueueStorageKey(), JSON.stringify(queue)); } catch {}
     return queue;
   } catch {
     return localQueue;
@@ -1746,7 +1749,7 @@ async function saveCloudStateOnce() {
     cloudSyncedPayload = applyMapOperationsToPayload(cloudSyncedPayload, pending);
     localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     lootCatalogNeedsPersist = false;
-    localStorage.removeItem(STORAGE_CONFLICT_DRAFT);
+    localStorage.removeItem(mapConflictDraftStorageKey());
     setSyncStatus("Изменения сохранены");
     return true;
   } catch (error) {
@@ -1756,7 +1759,7 @@ async function saveCloudStateOnce() {
       "MAP_CATEGORY_FIELD_CONFLICT", "MAP_CATEGORY_DELETE_CONFLICT", "MAP_FOLDER_ASSIGNMENT_CONFLICT",
       "MAP_FOLDER_CONFLICT", "MAP_FOLDER_ADD_CONFLICT", "MAP_FOLDER_DELETE_CONFLICT",
       "MAP_FOLDER_ORDER_CONFLICT", "MAP_CATEGORY_ORDER_CONFLICT"].some(code => lastCloudSaveError.includes(code))) {
-      localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({
+      localStorage.setItem(mapConflictDraftStorageKey(), JSON.stringify({
         operations: readMapOperationQueue(),
         payload: currentMapPayload(),
         basePayload: cloudSyncedPayload,
@@ -3258,7 +3261,7 @@ function describeMapOperation(operation) {
 }
 async function openMapConflictResolver() {
   let draft;
-  try { draft = JSON.parse(localStorage.getItem(STORAGE_CONFLICT_DRAFT) || "null"); } catch { draft = null; }
+  try { draft = JSON.parse(localStorage.getItem(mapConflictDraftStorageKey()) || "null"); } catch { draft = null; }
   const operations = Array.isArray(draft?.operations) ? draft.operations : [];
   if (!operations.length) {
     alert("Локальная очередь конфликтов не найдена. Изменения на этом устройстве не затронуты.");
@@ -3293,7 +3296,7 @@ async function openMapConflictResolver() {
       applyCloudMapPayload(localView);
       await hydrateCloudAssets(localView);
       persistCloudPayloadLocally();
-      localStorage.removeItem(STORAGE_CONFLICT_DRAFT);
+      localStorage.removeItem(mapConflictDraftStorageKey());
       closeModal();
       refreshMapConflictButton();
       setSyncStatus("Локальные изменения объединены с общей картой. Сохраняю…");
@@ -3314,7 +3317,7 @@ async function openMapConflictResolver() {
       applyCloudMapPayload(latest);
       await hydrateCloudAssets(latest);
       persistCloudPayloadLocally();
-      localStorage.removeItem(STORAGE_CONFLICT_DRAFT);
+      localStorage.removeItem(mapConflictDraftStorageKey());
       closeModal();
       refreshMapConflictButton();
       setSyncStatus("Принята общая версия карты");
