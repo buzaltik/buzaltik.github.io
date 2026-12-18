@@ -674,3 +674,7 @@ input::placeholder,textarea::placeholder{color:#806e65!important}
  .cat{min-height:31px;padding:3px 5px}
  .hint{padding:3px 7px!important}
 }
+
+/* AfterDark compass brand mark */
+.brandMark{display:grid;place-items:center;overflow:hidden;padding:0;background:#100d0d;border:1px solid rgba(255,111,55,.38);box-shadow:0 3px 14px rgba(205,61,24,.2)}
+.brandLogo{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
