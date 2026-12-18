@@ -213,3 +213,15 @@ test("map background distinguishes an absent key from an explicit JSON null", ()
   assert.equal(Object.hasOwn(merged, "mapBackground"), true);
   assert.equal(merged.mapBackground, null);
 });
+
+test("conflict resolution rebases map-background key presence onto the remote base", () => {
+  const localBase = { points: [] };
+  const local = { points: [], mapBackground: null };
+  const queued = buildMapOperations(localBase, local);
+  const remote = { points: [], mapBackground: "remote-image" };
+  const rebased = rebaseQueuedMapOperations(remote, queued);
+  assert.deepEqual(clone(rebased[0].base_present), ["mapBackground"]);
+  assert.deepEqual(clone(rebased[0].base), { mapBackground: "remote-image" });
+  const merged = applyMapOperationsToPayload(remote, rebased);
+  assert.equal(merged.mapBackground, null);
+});
