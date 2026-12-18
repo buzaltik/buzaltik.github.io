@@ -394,6 +394,7 @@ const $adminToggle = document.getElementById("adminToggle");
 const $authButton = document.getElementById("authButton");
 const $supportTicketBtn = document.getElementById("supportTicketBtn");
 const $contributorTopBtn = document.getElementById("contributorTopBtn");
+const $snakeGameBtn = document.getElementById("snakeGameBtn");
 const $registrationBell = document.getElementById("registrationBell");
 const $registrationBellCount = document.getElementById("registrationBellCount");
 const $proposalBell = document.getElementById("proposalBell");
@@ -2807,6 +2808,207 @@ function openModal(title, html) {
   $modal.setAttribute("aria-hidden", "false");
 }
 
+
+let snakeGameState = null;
+let snakeGameFrame = 0;
+let snakeGameLastTime = 0;
+let snakeGameTouchStart = null;
+
+function snakeLeaderboardHtml(rows) {
+  if (!rows?.length) return '<div class="snakeEmpty">Пока нет рекордов. Стань первым!</div>';
+  return '<div class="snakeLeaderboard">' + rows.map((row, index) => `
+    <div class="snakeRankRow ${index === 0 ? "snakeRankRow--first" : ""}">
+      <span class="snakeRankPlace">${index + 1}</span>
+      <strong>${esc(row.nickname || "Игрок")}</strong>
+      <b>${Number(row.best_score || 0).toLocaleString("ru-RU")}</b>
+    </div>`).join("") + '</div>';
+}
+
+async function loadSnakeLeaderboard() {
+  const target = document.getElementById("snakeLeaderboardBody");
+  if (!target) return;
+  target.innerHTML = '<div class="snakeEmpty">Загружаем рейтинг…</div>';
+  if (!supabaseClient) {
+    target.innerHTML = '<div class="snakeEmpty">Рейтинг временно недоступен.</div>';
+    return;
+  }
+  const { data, error } = await supabaseClient.rpc("get_snake_leaderboard");
+  if (error) {
+    console.warn("Не удалось загрузить рейтинг змейки:", error.message);
+    target.innerHTML = '<div class="snakeEmpty">Не удалось загрузить рейтинг. Проверьте настройку таблицы рекордов.</div>';
+    return;
+  }
+  target.innerHTML = snakeLeaderboardHtml(data || []);
+}
+
+function stopSnakeLoop() {
+  if (snakeGameFrame) cancelAnimationFrame(snakeGameFrame);
+  snakeGameFrame = 0;
+  snakeGameLastTime = 0;
+}
+
+function openSnakeGame() {
+  stopSnakeLoop();
+  snakeGameState = null;
+  openModal("Змейка", `
+    <div class="snakeGame">
+      <div class="snakeGame__intro"><span>ARCADE · AFTERDARK</span><strong>Собирай энергию. Не врежься.</strong></div>
+      <div class="snakeGame__stats"><div><small>СЧЁТ</small><b id="snakeScore">0</b></div><div><small>РЕКОРД СЕССИИ</small><b id="snakeBest">0</b></div><div><small>СКОРОСТЬ</small><b id="snakeSpeed">1×</b></div></div>
+      <canvas id="snakeCanvas" class="snakeCanvas" width="480" height="480" aria-label="Игровое поле змейки"></canvas>
+      <div id="snakeMessage" class="snakeMessage">Нажми «Играть», чтобы начать</div>
+      <div class="snakeControls">
+        <button class="btn" type="button" id="snakeStartBtn">Играть</button>
+        <button class="btn btn--ghost" type="button" id="snakePauseBtn" disabled>Пауза</button>
+        <button class="btn btn--ghost" type="button" id="snakeRestartBtn">Заново</button>
+      </div>
+      <div class="snakeMobileControls" aria-label="Управление змейкой">
+        <button type="button" data-snake-dir="up" aria-label="Вверх">▲</button>
+        <div><button type="button" data-snake-dir="left" aria-label="Влево">◀</button><button type="button" data-snake-dir="down" aria-label="Вниз">▼</button><button type="button" data-snake-dir="right" aria-label="Вправо">▶</button></div>
+      </div>
+      <div class="snakeGame__hint">Управление: стрелки или WASD. На телефоне — кнопки или свайпы.</div>
+      <section class="snakeBoard"><div class="snakeBoard__title"><span>🏆</span> ТОП ИГРОКОВ</div><div id="snakeLeaderboardBody"><div class="snakeEmpty">Загружаем рейтинг…</div></div></section>
+      <div class="snakeGame__foot">${currentUser ? (currentProfile?.nickname ? "Результаты сохраняются в общий рейтинг." : "Для попадания в рейтинг сначала укажи никнейм в аккаунте.") : "Играть можно без регистрации. Для сохранения рекорда войди в аккаунт."}</div>
+    </div>
+  `);
+  const canvas = document.getElementById("snakeCanvas");
+  const ctx = canvas?.getContext("2d");
+  const cell = 24, cells = 20;
+  const scoreEl = document.getElementById("snakeScore");
+  const bestEl = document.getElementById("snakeBest");
+  const speedEl = document.getElementById("snakeSpeed");
+  const message = document.getElementById("snakeMessage");
+  const startBtn = document.getElementById("snakeStartBtn");
+  const pauseBtn = document.getElementById("snakePauseBtn");
+  let best = 0;
+
+  function reset() {
+    stopSnakeLoop();
+    snakeGameState = { snake:[{x:9,y:10},{x:8,y:10},{x:7,y:10}], dir:{x:1,y:0}, next:{x:1,y:0}, food:{x:14,y:10}, score:0, elapsed:0, accumulator:0, running:false, over:false };
+    placeFood();
+    draw();
+    scoreEl.textContent = "0";
+    speedEl.textContent = "1×";
+    message.textContent = "Нажми «Играть», чтобы начать";
+    startBtn.textContent = "Играть";
+    pauseBtn.disabled = true;
+    pauseBtn.textContent = "Пауза";
+  }
+  function placeFood() {
+    if (!snakeGameState) return;
+    let spot, tries = 0;
+    do { spot = {x:Math.floor(Math.random()*cells),y:Math.floor(Math.random()*cells)}; tries++; }
+    while (snakeGameState.snake.some(p=>p.x===spot.x&&p.y===spot.y) && tries<500);
+    snakeGameState.food = spot;
+  }
+  function draw() {
+    if (!ctx || !snakeGameState) return;
+    ctx.fillStyle = "#100d0d"; ctx.fillRect(0,0,480,480);
+    ctx.strokeStyle = "rgba(255,154,84,.055)"; ctx.lineWidth = 1;
+    for(let i=0;i<=cells;i++){ctx.beginPath();ctx.moveTo(i*cell,0);ctx.lineTo(i*cell,480);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*cell);ctx.lineTo(480,i*cell);ctx.stroke();}
+    const food=snakeGameState.food;
+    ctx.fillStyle="#ff9a54";ctx.shadowColor="#ff5b2b";ctx.shadowBlur=18;ctx.beginPath();ctx.arc(food.x*cell+12,food.y*cell+12,8,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
+    snakeGameState.snake.forEach((p,i)=>{ctx.fillStyle=i===0?"#ffd18a":"#e85a2c";ctx.shadowColor="#e85a2c";ctx.shadowBlur=i===0?12:4;ctx.beginPath();ctx.roundRect(p.x*cell+2,p.y*cell+2,20,20,6);ctx.fill();});
+    ctx.shadowBlur=0;
+  }
+  function setDirection(name) {
+    if(!snakeGameState || snakeGameState.over) return;
+    const dirs={up:{x:0,y:-1},down:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}};
+    const d=dirs[name]; if(!d || (d.x===-snakeGameState.dir.x&&d.y===-snakeGameState.dir.y)) return;
+    snakeGameState.next=d;
+  }
+  function endGame() {
+    const state=snakeGameState; if(!state || state.over) return;
+    state.running=false; state.over=true; stopSnakeLoop();
+    best=Math.max(best,state.score); bestEl.textContent=String(best);
+    message.textContent=`Игра окончена · ${state.score} очков`;
+    startBtn.textContent="Играть ещё";
+    pauseBtn.disabled=true;
+    if(state.score>0) void saveSnakeScore(state.score);
+  }
+  function step() {
+    const s=snakeGameState; if(!s || !s.running) return;
+    s.dir=s.next;
+    const head={x:s.snake[0].x+s.dir.x,y:s.snake[0].y+s.dir.y};
+    const ate=head.x===s.food.x&&head.y===s.food.y;
+    if(head.x<0||head.x>=cells||head.y<0||head.y>=cells||s.snake.slice(0,ate?s.snake.length:s.snake.length-1).some(p=>p.x===head.x&&p.y===head.y)){endGame();return;}
+    s.snake.unshift(head);
+    if(ate){s.score+=10;scoreEl.textContent=String(s.score);placeFood();}else s.snake.pop();
+    const speed=Math.min(2.5,1+Math.floor(s.score/50)*.15);
+    speedEl.textContent=speed.toFixed(1)+"×";
+  }
+  function loop(now) {
+    const s=snakeGameState; if(!s?.running) return;
+    if(!snakeGameLastTime) snakeGameLastTime=now;
+    const delta=Math.min(100,now-snakeGameLastTime); snakeGameLastTime=now;
+    s.accumulator+=delta;
+    const interval=Math.max(65,145-Math.floor(s.score/50)*10);
+    while(s.accumulator>=interval && s.running){step();s.accumulator-=interval;}
+    draw();
+    if(s.running) snakeGameFrame=requestAnimationFrame(loop);
+  }
+  function start() {
+    if(!snakeGameState || snakeGameState.over) reset();
+    snakeGameState.running=true;
+    message.textContent="Поехали!";
+    startBtn.textContent="Игра идёт";
+    pauseBtn.disabled=false;
+    snakeGameLastTime=0;
+    stopSnakeLoop();
+    snakeGameFrame=requestAnimationFrame(loop);
+  }
+  function pause() {
+    if(!snakeGameState?.running) return;
+    snakeGameState.running=false; stopSnakeLoop();
+    message.textContent="Пауза";
+    pauseBtn.textContent="Продолжить";
+    startBtn.textContent="Продолжить";
+  }
+  function resume() {
+    if(!snakeGameState || snakeGameState.over) return;
+    snakeGameState.running=true; message.textContent="Поехали!";
+    pauseBtn.textContent="Пауза";startBtn.textContent="Игра идёт";
+    snakeGameLastTime=0;snakeGameFrame=requestAnimationFrame(loop);
+  }
+  startBtn.addEventListener("click",()=>snakeGameState?.running?null:snakeGameState && !snakeGameState.over && !snakeGameState.running && snakeGameState.score>0?resume():start());
+  pauseBtn.addEventListener("click",()=>snakeGameState?.running?pause():resume());
+  document.getElementById("snakeRestartBtn")?.addEventListener("click",()=>{reset();start();});
+  document.querySelectorAll("[data-snake-dir]").forEach(btn=>btn.addEventListener("click",()=>setDirection(btn.dataset.snakeDir)));
+  canvas?.addEventListener("touchstart",event=>{const t=event.changedTouches[0];snakeGameTouchStart={x:t.clientX,y:t.clientY};},{passive:true});
+  canvas?.addEventListener("touchend",event=>{if(!snakeGameTouchStart)return;const t=event.changedTouches[0],dx=t.clientX-snakeGameTouchStart.x,dy=t.clientY-snakeGameTouchStart.y;if(Math.max(Math.abs(dx),Math.abs(dy))>18)setDirection(Math.abs(dx)>Math.abs(dy)?(dx>0?"right":"left"):(dy>0?"down":"up"));snakeGameTouchStart=null;},{passive:true});
+  const keyHandler=event=>{const keys={ArrowUp:"up",w:"up",W:"up",ArrowDown:"down",s:"down",S:"down",ArrowLeft:"left",a:"left",A:"left",ArrowRight:"right",d:"right",D:"right"};if(keys[event.key]){event.preventDefault();setDirection(keys[event.key]);}if(event.key===" "&&snakeGameState){event.preventDefault();snakeGameState.running?pause():resume();}};
+  document.addEventListener("keydown",keyHandler);
+  const oldClose=closeModal;
+  const cleanup=()=>{document.removeEventListener("keydown",keyHandler);stopSnakeLoop();};
+  const closeButton=document.querySelector("#adminModal [data-close]");
+  const modalObserver=new MutationObserver(()=>{if($modal?.getAttribute("aria-hidden")==="true"){cleanup();modalObserver.disconnect();}});
+  modalObserver.observe($modal,{attributes:true,attributeFilter:["aria-hidden"]});
+  reset();
+  void loadSnakeLeaderboard();
+}
+
+async function saveSnakeScore(score) {
+  if(!currentUser) {
+    const notice=document.getElementById("snakeMessage");
+    if(notice) notice.textContent="Рекорд не сохранён — войди в аккаунт, чтобы попасть в ТОП.";
+    return;
+  }
+  if(!currentProfile?.nickname) {
+    const notice=document.getElementById("snakeMessage");
+    if(notice) notice.textContent="Укажи никнейм в аккаунте, чтобы сохранить рекорд в ТОП.";
+    return;
+  }
+  const safeScore=Math.max(0,Math.min(100000,Math.floor(Number(score)||0)));
+  const {error}=await supabaseClient.from("snake_scores").insert({user_id:currentUser.id,score:safeScore});
+  const notice=document.getElementById("snakeMessage");
+  if(error) {
+    console.warn("Не удалось сохранить рекорд змейки:",error.message);
+    if(notice) notice.textContent="Не удалось сохранить результат. Попробуй позже.";
+    return;
+  }
+  if(notice) notice.textContent="Результат сохранён в общий рейтинг!";
+  void loadSnakeLeaderboard();
+}
+
 function openBulkRenameModal() {
   if (!editorAuthorized || !isAdmin) return;
 
@@ -4583,6 +4785,7 @@ $adminToggle?.addEventListener("click", () => {
 });
 $authButton?.addEventListener("click", openAccountModal);
 $contributorTopBtn?.addEventListener("click", () => { void openContributorLeaderboard(); });
+$snakeGameBtn?.addEventListener("click", openSnakeGame);
 $registrationBell?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
 $supportTicketBtn?.addEventListener("click", () => openSupportTicketForm());
 $changeJournalTopBtn?.addEventListener("click", toggleChangeJournalPanel);
