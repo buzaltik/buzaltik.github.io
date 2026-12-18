@@ -684,6 +684,7 @@ function openAssetDb() {
 }
 
 async function saveAsset(key, value) {
+  localStorage.removeItem(`buzmap_asset_synced_v1:${key}`);
   if (String(value).startsWith("data:")) {
     const blob = imageDataUrlToBlob(value);
     const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
@@ -1247,7 +1248,9 @@ async function uploadPendingAssets() {
     if (typeof point?.markerIcon === "string" && cloudAssetPath(point.markerIcon)) referenced.add(point.markerIcon);
   }
   for (const key of referenced) {
-    if (String(assetCache.get(key) || "").startsWith("data:")) dirtyAssetKeys.add(key);
+    if (String(assetCache.get(key) || "").startsWith("data:") && localStorage.getItem(`buzmap_asset_synced_v1:${key}`) !== "1") {
+      dirtyAssetKeys.add(key);
+    }
   }
   for (const key of [...dirtyAssetKeys]) {
     if (!referenced.has(key)) {
@@ -1263,6 +1266,7 @@ async function uploadPendingAssets() {
       contentType: blob.type
     });
     if (error) throw error;
+    localStorage.setItem(`buzmap_asset_synced_v1:${key}`, "1");
     dirtyAssetKeys.delete(key);
   }
 }
