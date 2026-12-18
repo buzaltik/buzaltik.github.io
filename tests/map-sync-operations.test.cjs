@@ -11,8 +11,8 @@ assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/
 
 let sequence = 0;
 const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
-vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, resolveEditorMode };`, sandbox);
-const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, resolveEditorMode } = sandbox.mapSyncTestApi;
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, hasPendingCategoryConfigChanges, resolveEditorMode };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, hasPendingCategoryConfigChanges, resolveEditorMode } = sandbox.mapSyncTestApi;
 const clone = value => JSON.parse(JSON.stringify(value));
 
 test("an authorized editor stays in editor mode after a same-account auth refresh", () => {
@@ -44,6 +44,32 @@ test("UI-only changes do not schedule cloud map synchronization", () => {
   };
   const uiOnlyLocalPayload = clone(base);
   assert.equal(hasPendingMapSyncChanges(base, uiOnlyLocalPayload, []), false);
+});
+
+test("local-only folder collapse does not create a pending category configuration save", () => {
+  const base = {
+    categoryOrder: ["medical", "food"],
+    categoryMeta: { medical: { title: "Medical" }, food: { title: "Food" } },
+    lootCatalog: ["A", "B"],
+    categoryFolders: [{ id: "f1", name: "One" }],
+    categoryFolderAssignments: { medical: "f1" }
+  };
+  const unchangedConfig = clone(base);
+  assert.equal(hasPendingCategoryConfigChanges(base, unchangedConfig), false);
+});
+
+test("real category configuration edits remain recoverable until cloud acknowledgement", () => {
+  const base = {
+    categoryOrder: ["medical"],
+    categoryMeta: { medical: { title: "Medical" } },
+    lootCatalog: [],
+    categoryFolders: [],
+    categoryFolderAssignments: {}
+  };
+  const changed = clone(base);
+  changed.categoryFolders = [{ id: "f1", name: "New folder" }];
+  assert.equal(hasPendingCategoryConfigChanges(base, changed), true);
+  assert.equal(hasPendingCategoryConfigChanges(null, changed), true);
 });
 
 test("actual map edits and queued offline operations keep cloud sync scheduled", () => {
