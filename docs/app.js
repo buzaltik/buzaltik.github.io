@@ -1852,7 +1852,10 @@ function drawPointCanvas() {
 }
 
 function buildPointClusters() {
-  const radius = 54;
+  const zoom = map.getZoom();
+  // На приближении метки раскрываются: кластеризация остаётся только на общем виде.
+  if (zoom >= 1) return [];
+  const radius = zoom <= -2 ? 54 : zoom === -1 ? 30 : 14;
   const buckets = new Map();
   const screenPoints = canvasVisiblePoints.map(point => ({
     point,
