@@ -123,6 +123,17 @@ test("point editor applies only fields changed in the open form onto the latest 
   });
 });
 
+test("point editor detects a same-field Realtime conflict instead of silently overwriting it", () => {
+  const initial = { id: "p1", desc: "Before" };
+  const latest = { id: "p1", desc: "Remote description" };
+  const result = mergePointEditorDraft(latest, initial, {
+    name: "", desc: "My description", category: "building",
+    descriptionImage: null, markerIcon: null, loot: []
+  });
+  assert.deepEqual(clone(result.conflicts), ["desc"]);
+  assert.equal(result.point.desc, "Remote description");
+});
+
 test("point editor does not lose edits when the open point object was replaced by Realtime", () => {
   const initial = { id: "p1", name: "Old", desc: "Before" };
   const latest = { id: "p1", name: "Old", desc: "Remote edit" };
