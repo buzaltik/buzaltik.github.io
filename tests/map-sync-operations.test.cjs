@@ -114,6 +114,7 @@ test("conflict resolution rebases an explicit local choice on the latest remote 
   const merged = applyMapOperationsToPayload(remote, rebased);
   assert.deepEqual(clone(merged.points[0]), { id: "p1", name: "My local name" });
   assert.equal(rebased[0].base.name, "Other editor name");
+  assert.notEqual(rebased[0].operation_id, queue[0].operation_id);
 });
 
 test("conflict resolution can retain a local category property without replacing remote properties", () => {
