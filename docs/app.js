@@ -2,70 +2,6 @@ let IMG_W = 3734;
 let IMG_H = 5600;
 let bounds = [[0, 0], [IMG_H, IMG_W]];
 const STORAGE_MARKER_ZOOM_ANIMATION = "buzmap_marker_zoom_animation_v1";
-const STORAGE_PERSONAL_MARKERS = "buzmap_personal_markers_v1";
-let personalMarkersByPoint = {};
-function loadPersonalMarkers() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_PERSONAL_MARKERS) || "{}");
-    personalMarkersByPoint = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
-  } catch { personalMarkersByPoint = {}; }
-  for (const [pointId, markers] of Object.entries(personalMarkersByPoint)) {
-    personalMarkersByPoint[pointId] = (Array.isArray(markers) ? markers : []).filter(marker =>
-      marker && typeof marker.id === "string" && typeof marker.name === "string" && /^#[0-9a-f]{6}$/i.test(marker.color || "")
-    ).slice(0, 20).map(marker => ({ id: marker.id, name: marker.name.slice(0, 24), color: marker.color }));
-  }
-}
-function getPersonalMarkers(pointId) {
-  return Array.isArray(personalMarkersByPoint[String(pointId)]) ? personalMarkersByPoint[String(pointId)] : [];
-}
-function savePersonalMarkers() {
-  try { localStorage.setItem(STORAGE_PERSONAL_MARKERS, JSON.stringify(personalMarkersByPoint)); }
-  catch (error) { alert("Не удалось сохранить личные метки в этом браузере: " + error.message); }
-}
-function renderPersonalMarkerChips(pointId) {
-  const markers = getPersonalMarkers(pointId);
-  if (!markers.length) return "";
-  return `<section class="personalMarkers"><div class="pointCard__sectionTitle">МОИ МЕТКИ</div><div class="personalMarkers__chips">${markers.map(marker =>
-    `<span class="personalMarkerChip" style="--personal-marker-color:${esc(marker.color)}">${esc(marker.name)}</span>`
-  ).join("")}</div></section>`;
-}
-function openPersonalMarkers(pointId) {
-  const point = rawPoints.find(item => String(item.id) === String(pointId));
-  if (!point) return;
-  const markers = getPersonalMarkers(pointId);
-  const existing = markers.length ? markers.map(marker => `
-    <div class="personalMarkerManage__item">
-      <span class="personalMarkerChip" style="--personal-marker-color:${esc(marker.color)}">${esc(marker.name)}</span>
-      <button class="btn btn--ghost" type="button" data-personal-marker-delete="${esc(marker.id)}">Удалить</button>
-    </div>`).join("") : '<div class="muted">У этой точки пока нет личных меток.</div>';
-  openModal("Личные метки", `
-    <p class="personalMarkerHelp">Добавляй собственные цветные пометки к точке. Их видишь только ты — они сохраняются в этом браузере и не отправляются на сервер.</p>
-    <div class="personalMarkerManage">${existing}</div>
-    <div class="formRow"><label for="personalMarkerName">Новая метка</label><input class="field" id="personalMarkerName" maxlength="24" placeholder="Например: Проверить позже" /></div>
-    <div class="formRow personalMarkerColorRow"><label for="personalMarkerColor">Цвет</label><input id="personalMarkerColor" type="color" value="#d97736" /></div>
-    <div class="modalActions"><button class="btn" type="button" id="personalMarkerAddBtn">Добавить метку</button><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
-  `);
-  $modalBody?.querySelectorAll("[data-personal-marker-delete]")?.forEach(button => button.addEventListener("click", () => {
-    personalMarkersByPoint[String(pointId)] = getPersonalMarkers(pointId).filter(marker => marker.id !== button.dataset.personalMarkerDelete);
-    if (!personalMarkersByPoint[String(pointId)].length) delete personalMarkersByPoint[String(pointId)];
-    savePersonalMarkers();
-    openPersonalMarkers(pointId);
-  }));
-  document.getElementById("personalMarkerAddBtn")?.addEventListener("click", () => {
-    const name = document.getElementById("personalMarkerName")?.value.trim();
-    const color = document.getElementById("personalMarkerColor")?.value || "#d97736";
-    if (!name) { alert("Введи название личной метки."); return; }
-    const current = getPersonalMarkers(pointId);
-    if (current.length >= 20) { alert("Для одной точки можно добавить не более 20 личных меток."); return; }
-    if (current.some(marker => marker.name.toLocaleLowerCase("ru-RU") === name.toLocaleLowerCase("ru-RU"))) {
-      alert("Такая личная метка уже добавлена к этой точке."); return;
-    }
-    personalMarkersByPoint[String(pointId)] = [...current, { id: crypto.randomUUID(), name: name.slice(0, 24), color }];
-    savePersonalMarkers();
-    openPersonalMarkers(pointId);
-  });
-}
-
 const STORAGE_MARKER_CLUSTERING = "buzmap_marker_clustering_v1";
 const STORAGE_POINT_MOVE_ENABLED = "buzmap_point_move_enabled_v1";
 let markerZoomAnimationEnabled = true;
@@ -1999,12 +1935,6 @@ function bindPointPopupActions() {
     };
   });
   const editButton = popupElement?.querySelector("button[data-edit-point]");
-  const personalMarkersButton = popupElement?.querySelector("button[data-personal-markers]");
-  if (personalMarkersButton) personalMarkersButton.onclick = clickEvent => {
-    clickEvent.preventDefault();
-    openPersonalMarkers(personalMarkersButton.dataset.personalMarkers);
-  };
-
   if (editButton) editButton.onclick = clickEvent => {
     clickEvent.preventDefault();
     openPointEditor(activePointPopup.id);
@@ -2677,8 +2607,6 @@ function getPointPopupHtml(point) {
       ${descriptionImage ? `<img class="popupDescriptionImage pointCard__image" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
       ${description ? `<section class="pointCard__description">${description}</section>` : ""}
       ${lootHtml}
-      ${renderPersonalMarkerChips(point.id)}
-      <div class="personalMarkers__actions"><button class="btn btn--ghost" type="button" data-personal-markers="${esc(point.id)}">${getPersonalMarkers(point.id).length ? "Изменить личные метки" : "+ Личная метка"}</button></div>
       ${updatedLabel ? `<footer class="pointCard__meta">Обновлено: ${esc(updatedLabel)}</footer>` : ""}
       ${isAdmin ? `<div class="popupProposalActions"><button data-edit-point="${esc(point.id)}" class="btn" type="button">Редактировать точку</button></div>` : ""}
       ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Сообщить об ошибке</button></div>` : ""}
@@ -2737,7 +2665,6 @@ map.on("zoomend resize", scheduleMarkerRender);
 map.on("moveend", scheduleMarkerRender);
 
 async function init() {
-  loadPersonalMarkers();
   await initializeAuth();
   await loadRemoteCategoryConfig();
   let pendingCategoryConfig = null;
