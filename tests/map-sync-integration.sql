@@ -151,7 +151,7 @@ BEGIN
   END;
 END $$;
 
-DO $
+DO $$
 DECLARE
   result jsonb;
   state jsonb;
@@ -174,7 +174,7 @@ BEGIN
   END IF;
 END $$;
 
-DO $
+DO $$
 DECLARE
   result jsonb;
   state jsonb;
