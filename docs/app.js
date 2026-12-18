@@ -1491,7 +1491,7 @@ async function saveCloudStateOnce() {
     let mergedRemoteChanges = false;
     let saveResult = null;
 
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
       const { data, error } = await supabaseClient.rpc("save_map_state_versioned", {
         p_payload: payload,
         p_expected_revision: mapRevision
