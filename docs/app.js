@@ -1550,16 +1550,46 @@ function receiveRealtimeChangeLog(payload) {
 
 async function receiveRealtimeMapState() {
   if (!mapApproved || !cloudReady) return;
-  if (readMapOperationQueue().length || cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain) return;
   const payload = await fetchCloudMapState();
-  if (!payload || cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain) return;
-  applyCloudMapPayload(payload);
-  await hydrateCloudAssets(payload);
+  if (!payload) return;
+
+  // Preserve the editor's working copy and pending queue while advancing the
+  // shared base to the newest server snapshot. Local operations are replayed
+  // over that snapshot; true same-field conflicts remain in the queue and are
+  // rejected by the server's base-value checks rather than silently overwritten.
+  const localPayload = currentMapPayload();
+  const previousBase = cloudSyncedPayload ? JSON.parse(JSON.stringify(cloudSyncedPayload)) : null;
+  let pending = await hydrateMapOperationQueue();
+  if (previousBase) {
+    const projected = applyMapOperationsToPayload(previousBase, pending);
+    const unsaved = buildMapOperations(projected, localPayload);
+    if (unsaved.length) {
+      pending = [...pending, ...unsaved];
+      await writeMapOperationQueue(pending);
+    }
+  } else if (pending.length === 0) {
+    // First synchronization has no known base: remote is authoritative.
+    applyCloudMapPayload(payload);
+    await hydrateCloudAssets(payload);
+    persistCloudPayloadLocally();
+    return;
+  }
+
+  cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
+  mapRevision = Number(mapRevision) || 0;
+  const rebased = applyMapOperationsToPayload(payload, pending);
+  applyCloudMapPayload(rebased);
+  await hydrateCloudAssets(rebased);
+  persistCloudPayloadLocally();
+}
+function persistCloudPayloadLocally() {
   localStorage.setItem(STORAGE_POINTS, JSON.stringify(rawPoints));
   localStorage.setItem(STORAGE_CAT_ORDER, JSON.stringify(categoryOrder));
   localStorage.setItem(STORAGE_CAT_META, JSON.stringify(categoryMeta));
   localStorage.setItem(STORAGE_CAT_FOLDERS, JSON.stringify(categoryFolders));
   localStorage.setItem(STORAGE_CAT_ASSIGNMENTS, JSON.stringify(categoryFolderAssignments));
+  localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
+  localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
   localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
   capturePointJournalBaseline();
   buildCategories(rawPoints);
