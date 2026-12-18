@@ -1770,7 +1770,7 @@ async function saveCloudStateOnce() {
     console.error("Не удалось сохранить изменения общей карты:", error);
     lastCloudSaveError = String(error && error.message || error || "Неизвестная ошибка");
     if (["MAP_FIELD_CONFLICT", "MAP_SECTION_CONFLICT", "MAP_DELETE_CONFLICT", "MAP_POINT_ADD_CONFLICT",
-      "MAP_CATEGORY_FIELD_CONFLICT", "MAP_CATEGORY_DELETE_CONFLICT", "MAP_FOLDER_ASSIGNMENT_CONFLICT",
+      "MAP_POINT_MISSING_CONFLICT", "MAP_CATEGORY_FIELD_CONFLICT", "MAP_CATEGORY_DELETE_CONFLICT", "MAP_FOLDER_ASSIGNMENT_CONFLICT",
       "MAP_FOLDER_CONFLICT", "MAP_FOLDER_ADD_CONFLICT", "MAP_FOLDER_DELETE_CONFLICT",
       "MAP_FOLDER_ORDER_CONFLICT", "MAP_CATEGORY_ORDER_CONFLICT"].some(code => lastCloudSaveError.includes(code))) {
       localStorage.setItem(mapConflictDraftStorageKey(), JSON.stringify({
