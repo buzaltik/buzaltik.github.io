@@ -1528,6 +1528,9 @@ function applyMapOperationsToPayload(base, operations) {
       else payload.categoryFolders.splice(Math.max(0, Math.min(operation.position ?? payload.categoryFolders.length, payload.categoryFolders.length)), 0, operation.folder);
     } else if (operation.type === "category_folder_delete") {
       payload.categoryFolders = payload.categoryFolders.filter(folder => folder.id !== operation.folder_id);
+      for (const [categoryId, folderId] of Object.entries(payload.categoryFolderAssignments)) {
+        if (folderId === operation.folder_id) delete payload.categoryFolderAssignments[categoryId];
+      }
     } else if (operation.type === "category_folder_reorder") {
       const rank = new Map((operation.order || []).map((id, index) => [id, index]));
       const known = payload.categoryFolders.filter(folder => rank.has(folder.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
