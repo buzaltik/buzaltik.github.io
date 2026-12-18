@@ -1388,6 +1388,28 @@ async function hydrateMapOperationQueue() {
     return readMapOperationQueue();
   }
 }
+function applyMapOperationsToPayload(base, operations) {
+  const payload = JSON.parse(JSON.stringify(base || {}));
+  payload.points = Array.isArray(payload.points) ? payload.points : [];
+  for (const operation of operations || []) {
+    if (operation.type === "point_add") {
+      const id = operation.point?.id;
+      if (id && !payload.points.some(point => point.id === id)) payload.points.push(operation.point);
+    } else if (operation.type === "point_patch") {
+      const point = payload.points.find(item => item.id === operation.point_id);
+      if (!point) continue;
+      for (const [key, value] of Object.entries(operation.changes || {})) {
+        if (value === null && (operation.remove || []).includes(key)) delete point[key];
+        else point[key] = value;
+      }
+    } else if (operation.type === "point_delete") {
+      payload.points = payload.points.filter(point => point.id !== operation.point_id);
+    } else if (operation.type === "payload_patch") {
+      for (const [key, value] of Object.entries(operation.changes || {})) payload[key] = value;
+    }
+  }
+  return payload;
+}
 function buildMapOperations(base, next) {
   const operations = [];
   if (!base || !next) return operations;
@@ -1455,9 +1477,11 @@ async function saveCloudStateOnce() {
       cloudSyncedPayload = JSON.parse(JSON.stringify(latest));
     }
     const pending = readMapOperationQueue();
-    const fresh = buildMapOperations(cloudSyncedPayload, nextPayload);
-    const known = new Set(pending.map(item => item.operation_id));
-    for (const item of fresh) if (!known.has(item.operation_id)) pending.push(item);
+    // Diff against the local projection of already queued operations. This prevents
+    // every retry/autosave from generating duplicate operations for the same edits.
+    const projectedPayload = applyMapOperationsToPayload(cloudSyncedPayload, pending);
+    const fresh = buildMapOperations(projectedPayload, nextPayload);
+    if (fresh.length) pending.push(...fresh);
     if (!pending.length) { setSyncStatus("Нет новых изменений"); return true; }
     await writeMapOperationQueue(pending);
     setSyncStatus("Отправляю " + pending.length + " отдельных изменений…");
@@ -1469,7 +1493,7 @@ async function saveCloudStateOnce() {
       mapRevision = Number(result.data.revision) || mapRevision;
     }
     await writeMapOperationQueue([]);
-    cloudSyncedPayload = JSON.parse(JSON.stringify(nextPayload));
+    cloudSyncedPayload = applyMapOperationsToPayload(cloudSyncedPayload, pending);
     localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     lootCatalogNeedsPersist = false;
     localStorage.removeItem(STORAGE_CONFLICT_DRAFT);
