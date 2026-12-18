@@ -2192,6 +2192,20 @@ function buildCategories(points) {
     ...categoryFolders.map(folder => ({ id: folder.id, name: folder.name, removable: true })),
     { id: "__unfiled__", name: "Разное", removable: false }
   ];
+  const folderToolbar = document.createElement("div");
+  folderToolbar.className = "categoryFolderToolbar";
+  folderToolbar.innerHTML = '<span class="categoryFolderToolbar__label">Папки и категории</span><div class="categoryFolderToolbar__actions"><button type="button" class="btn btn--ghost" data-folders-collapse>Свернуть все</button><button type="button" class="btn btn--ghost" data-folders-expand>Развернуть все</button></div>';
+  folderToolbar.querySelector("[data-folders-collapse]").addEventListener("click", () => {
+    for (const group of groups) collapsedCategoryFolders.add(group.id);
+    saveLocalState();
+    buildCategories(rawPoints);
+  });
+  folderToolbar.querySelector("[data-folders-expand]").addEventListener("click", () => {
+    collapsedCategoryFolders.clear();
+    saveLocalState();
+    buildCategories(rawPoints);
+  });
+  $categories.appendChild(folderToolbar);
 
   for (const group of groups) {
     const folderIndex = categoryFolders.findIndex(folder => folder.id === group.id);
