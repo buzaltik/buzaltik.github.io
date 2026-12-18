@@ -516,6 +516,7 @@ try {
   await ownerPage.evaluate(() => renderProposalModal("inbox"));
   const acceptCategoryLoot = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${categoryLootProposal.id}"]`);
   await acceptCategoryLoot.waitFor({ state: "visible", timeout: 10000 });
+  ownerPage.once("dialog", dialog => dialog.accept());
   await acceptCategoryLoot.click();
   const categoryLootState = await waitFor("category loot to be applied to category metadata", async () => {
     const state = await readMapState();
