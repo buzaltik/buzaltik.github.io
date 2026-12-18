@@ -203,4 +203,27 @@ BEGIN
   END IF;
 END $$;
 
+DO $
+DECLARE
+  result jsonb;
+BEGIN
+  BEGIN
+    PERFORM public.apply_map_operations(jsonb_build_array(jsonb_build_object(
+      'operation_id','90000000-0000-4000-8000-000000000001',
+      'type','folder_assignment',
+      'category_id','medical',
+      'base_present',false,
+      'base_value',null,
+      'action','set',
+      'folder_id','deleted-folder'
+    )));
+    RAISE EXCEPTION 'expected deleted-folder assignment conflict was not raised';
+  EXCEPTION WHEN SQLSTATE '40001' THEN
+    NULL;
+  END;
+  IF (SELECT payload#>>'{categoryFolderAssignments,medical}' FROM public.map_state WHERE id='main') IS NOT NULL THEN
+    RAISE EXCEPTION 'invalid folder assignment was persisted';
+  END IF;
+END $;
+
 SELECT 'map sync PostgreSQL integration tests passed' AS result;
