@@ -366,12 +366,32 @@ try {
   await conflictPage.locator("#mapConflictKeepLocalBtn").waitFor({ state: "visible", timeout: 10000 });
   await conflictPage.locator("#mapConflictKeepLocalBtn").click();
 
-  const resolvedState = await waitFor("the user's explicit local conflict choice to be saved", async () => {
-    const state = await readMapState();
-    return state.payload.points.find(item => item.id === "ci-point")?.name === localConflictPoint.name
-      ? state
-      : null;
-  }, 20000);
+  let resolvedState;
+  try {
+    resolvedState = await waitFor("the user's explicit local conflict choice to be saved", async () => {
+      const state = await readMapState();
+      return state.payload.points.find(item => item.id === "ci-point")?.name === localConflictPoint.name
+        ? state
+        : null;
+    }, 20000);
+  } catch (error) {
+    const [state, conflictSnapshot] = await Promise.all([
+      readMapState(),
+      conflictPage.evaluate(() => ({
+        point: rawPoints.find(item => item.id === "ci-point") || null,
+        queue: readMapOperationQueue(),
+        status: document.getElementById("syncStatus")?.textContent || "",
+        saveError: typeof lastCloudSaveError !== "undefined" ? lastCloudSaveError : "",
+        conflictDraft: localStorage.getItem(mapConflictDraftStorageKey())
+      }))
+    ]);
+    throw new Error(`Local conflict choice failed: ${JSON.stringify({
+      expectedLocalName: localConflictPoint.name,
+      serverRevision: state.revision,
+      serverPoint: state.payload.points.find(item => item.id === "ci-point") || null,
+      conflictSnapshot
+    })}; ${error.message}`);
+  }
   assert.equal(resolvedState.revision, afterSameFieldConflict.revision + 1,
     "Choosing to keep the local version must create one new accepted revision");
   await waitFor("both browser tabs to show the explicitly chosen conflict resolution", async () => {
