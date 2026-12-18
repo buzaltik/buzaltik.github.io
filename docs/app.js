@@ -1278,6 +1278,16 @@ function currentMapPayload() {
 }
 
 function persistPendingCategoryConfig() {
+  const nextPayload = currentMapPayload();
+  const basePayload = cloudSyncedPayload
+    || (initialMapBaselineAvailable && initialMapState ? initialMapState : null);
+  // saveLocalState is also used for local-only UI actions (for example,
+  // collapsing a category folder). Do not turn those actions into a pending
+  // cloud category save that runs later during an auth refresh or page reload.
+  if (basePayload && !hasPendingCategoryConfigChanges(basePayload, nextPayload)) {
+    localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
+    return;
+  }
   localStorage.setItem(STORAGE_PENDING_CATEGORY_CONFIG, JSON.stringify({
     id: crypto.randomUUID(),
     categoryOrder,
@@ -1911,6 +1921,18 @@ function resolveEditorMode(previousUserId, nextUserId, wasAdmin, editorAuthorize
   if (!editorAuthorized) return false;
   if (enterEditor) return true;
   return !!(wasAdmin && previousUserId && previousUserId === nextUserId);
+}
+function hasPendingCategoryConfigChanges(basePayload, nextPayload) {
+  if (!basePayload || !nextPayload) return true;
+  const defaults = {
+    categoryOrder: [],
+    categoryMeta: {},
+    lootCatalog: [],
+    categoryFolders: [],
+    categoryFolderAssignments: {}
+  };
+  return Object.keys(defaults).some(field => JSON.stringify(basePayload[field] ?? defaults[field])
+    !== JSON.stringify(nextPayload[field] ?? defaults[field]));
 }
 function hasPendingMapSyncChanges(basePayload, nextPayload, queuedOperations = []) {
   if (Array.isArray(queuedOperations) && queuedOperations.length) return true;
