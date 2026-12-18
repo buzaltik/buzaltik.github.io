@@ -4888,8 +4888,11 @@ function replaceLootEverywhere(sourceKey, targetName = null) {
   const targetKey = target ? lootKey(target) : '';
   const transform = values => {
     const result = [];
-    for (const value of parseLootItems(values)) {
+    const entries = Array.isArray(values) ? values : String(values || "").split(/[,;\\n]+/);
+    for (const raw of entries) {
+      const value = canonicalLootLabel(raw);
       const key = lootKey(value);
+      if (!key) continue;
       if (key === sourceKey) { if (target && !result.some(item => lootKey(item) === targetKey)) result.push(target); }
       else if (!result.some(item => lootKey(item) === key)) result.push(value);
     }
