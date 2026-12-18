@@ -1978,7 +1978,7 @@ function drawPointCanvas() {
     pointCanvasContext.fillStyle = "#17111f";
     pointCanvasContext.fill();
     pointCanvasContext.lineWidth = 2.5;
-    pointCanvasContext.strokeStyle = "#f4eaff";
+    pointCanvasContext.strokeStyle = "#fff1e8";
     pointCanvasContext.stroke();
     pointCanvasContext.fillStyle = "#fff";
     pointCanvasContext.font = "800 10px system-ui, sans-serif";
