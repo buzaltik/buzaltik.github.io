@@ -1056,6 +1056,56 @@ function saveLocalState({ recordChanges = true } = {}) {
   scheduleCloudSave();
 }
 
+let globalSaveProgressTimer = null;
+let globalSaveProgressValue = 0;
+function showGlobalSaveProgress(state = "working", message = "Сохраняем изменения…") {
+  let panel = document.getElementById("globalSaveProgress");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "globalSaveProgress";
+    panel.className = "globalSaveProgress";
+    panel.setAttribute("role", "status");
+    panel.setAttribute("aria-live", "polite");
+    panel.innerHTML = '<div class="globalSaveProgress__top"><span class="globalSaveProgress__message"></span><b class="globalSaveProgress__percent">0%</b></div><div class="globalSaveProgress__track"><span></span></div><button class="globalSaveProgress__retry" type="button" hidden>Повторить сохранение</button>';
+    document.body.appendChild(panel);
+    panel.querySelector(".globalSaveProgress__retry").addEventListener("click", async () => {
+      const retry = panel.querySelector(".globalSaveProgress__retry");
+      retry.hidden = true;
+      showGlobalSaveProgress("working", "Повторно сохраняем изменения…");
+      const ok = await saveCloudState();
+      finishGlobalSaveProgress(ok);
+    });
+  }
+  panel.classList.add("globalSaveProgress--visible");
+  panel.classList.toggle("globalSaveProgress--error", state === "error");
+  panel.classList.toggle("globalSaveProgress--success", state === "success");
+  panel.querySelector(".globalSaveProgress__message").textContent = message;
+  panel.querySelector(".globalSaveProgress__percent").textContent = `${Math.round(globalSaveProgressValue)}%`;
+  panel.querySelector(".globalSaveProgress__track span").style.width = `${globalSaveProgressValue}%`;
+  panel.querySelector(".globalSaveProgress__retry").hidden = state !== "error";
+  if (state === "working" && !globalSaveProgressTimer) {
+    globalSaveProgressTimer = setInterval(() => {
+      globalSaveProgressValue = Math.min(92, globalSaveProgressValue + (globalSaveProgressValue < 60 ? 3 : globalSaveProgressValue < 82 ? 1.2 : 0.25));
+      const percent = panel.querySelector(".globalSaveProgress__percent");
+      const fill = panel.querySelector(".globalSaveProgress__track span");
+      if (percent) percent.textContent = `${Math.round(globalSaveProgressValue)}%`;
+      if (fill) fill.style.width = `${globalSaveProgressValue}%`;
+    }, 180);
+  }
+}
+function finishGlobalSaveProgress(success) {
+  clearInterval(globalSaveProgressTimer);
+  globalSaveProgressTimer = null;
+  globalSaveProgressValue = 100;
+  const panel = document.getElementById("globalSaveProgress");
+  if (!panel) return;
+  panel.classList.toggle("globalSaveProgress--error", !success);
+  panel.classList.toggle("globalSaveProgress--success", !!success);
+  panel.querySelector(".globalSaveProgress__message").textContent = success ? "Сохранение прошло успешно" : `Не удалось сохранить: ${lastCloudSaveError || "проверьте подключение"}`;
+  panel.querySelector(".globalSaveProgress__percent").textContent = "100%";
+  panel.querySelector(".globalSaveProgress__track span").style.width = "100%";
+  panel.querySelector(".globalSaveProgress__retry").hidden = !!success;
+}
 function setSyncStatus(message, failed = false) {
   const status = document.getElementById("syncStatus");
   if (!status) return;
@@ -4312,18 +4362,18 @@ function openPointEditor(pointId) {
     saveLocalState();
     buildCategories(rawPoints);
     applyFiltersAndRender();
-    if (supabaseClient && cloudReady && currentUser && editorAuthorized) {
-      clearTimeout(cloudSaveTimer);
-      cloudSaveTimer = null;
-      const saved = await saveCloudState();
-      if (!saved) {
-        button.disabled = false;
-        button.textContent = originalLabel;
-        alert(`Изменение сохранено локально, но не удалось отправить его в общую карту. Причина: ${lastCloudSaveError || "подробности смотрите в строке синхронизации под категориями."}`);
-        return;
-      }
-    }
     closeModal();
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+    if (supabaseClient && cloudReady && currentUser && editorAuthorized) {
+      globalSaveProgressValue = 0;
+      showGlobalSaveProgress("working", "Отправляем изменения в общую карту…");
+      void saveCloudState().then(finishGlobalSaveProgress);
+    } else {
+      globalSaveProgressValue = 100;
+      showGlobalSaveProgress("success", "Изменения сохранены на этом устройстве");
+      finishGlobalSaveProgress(true);
+    }
   });
 
   document.getElementById("pDeleteBtn")?.addEventListener("click", () => {
