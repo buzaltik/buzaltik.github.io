@@ -371,6 +371,45 @@ try {
     ownerPage.evaluate(() => readMapOperationQueue().length === 0)
   );
 
+  // Registered users may suggest a loot item for an existing point.
+  // The suggestion must remain a proposal until the owner explicitly approves it.
+  await editorPage.evaluate(() => {
+    const point = rawPoints.find(item => item.id === "ci-point");
+    openProposalForm("loot", { point });
+  });
+  await editorPage.locator("#proposalName").fill("Browser suggested ore");
+  await editorPage.locator("#proposalSubmitBtn").click();
+  const lootProposal = await waitFor("the registered user's loot proposal to be stored", async () => {
+    const { data, error } = await admin.from("map_proposals")
+      .select("id,kind,point_id,name,status")
+      .eq("kind", "loot")
+      .eq("point_id", "ci-point")
+      .eq("name", "Browser suggested ore")
+      .eq("status", "pending")
+      .limit(1);
+    assert.ifError(error);
+    return data?.[0] || null;
+  }, 15000);
+  assert.equal(lootProposal.status, "pending");
+  assert.ok(!(await readMapState()).payload.points[0].loot?.includes("Browser suggested ore"),
+    "A loot proposal must not modify the public map before owner approval");
+
+  await ownerPage.evaluate(() => renderProposalModal("inbox"));
+  const approveLoot = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${lootProposal.id}"]`);
+  await approveLoot.waitFor({ state: "visible", timeout: 10000 });
+  ownerPage.once("dialog", dialog => dialog.accept());
+  await approveLoot.click();
+  const lootApprovedState = await waitFor("owner approval to add the proposed loot item to the point", async () => {
+    const state = await readMapState();
+    return state.payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore")
+      ? state
+      : null;
+  }, 20000);
+  assert.ok(lootApprovedState.payload.points[0].loot.includes("Browser suggested ore"));
+  await editorPage.waitForFunction(() =>
+    rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
+  null, { timeout: 15000 });
+
   // Also exercise a true same-field collision through the actual editor UI.
   // One editor must retain its local operation and be offered an explicit
   // resolution instead of silently overwriting the first accepted write.
