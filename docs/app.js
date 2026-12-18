@@ -776,6 +776,25 @@ function readImageFile(file) {
   });
 }
 
+async function readOptimizedImageFile(file) {
+  if (!file || !file.type?.startsWith("image/")) throw new Error("Выберите файл изображения");
+  if (typeof createImageBitmap !== "function") return readImageFile(file);
+  const bitmap = await createImageBitmap(file);
+  try {
+    const maxSide = 1600;
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return readImageFile(file);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const optimized = canvas.toDataURL("image/webp", 0.82);
+    return optimized.startsWith("data:image/webp") ? optimized : readImageFile(file);
+  } finally {
+    bitmap.close?.();
+  }
+}
 function getImageSize(src) {
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -4028,7 +4047,7 @@ function openCategoryEditor(cat) {
     if (!file) return;
     try {
       const key = `custom-icon:${crypto.randomUUID()}`;
-      await saveAsset(key, await readImageFile(file));
+      await saveAsset(key, await readOptimizedImageFile(file));
       selectedIcon = key;
       document.getElementById("catIconStatus").textContent = `Выбрано: ${file.name}`;
     } catch (error) {
