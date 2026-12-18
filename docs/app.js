@@ -1761,8 +1761,6 @@ async function saveCloudStateOnce() {
       "MAP_FOLDER_ORDER_CONFLICT", "MAP_CATEGORY_ORDER_CONFLICT"].some(code => lastCloudSaveError.includes(code))) {
       localStorage.setItem(mapConflictDraftStorageKey(), JSON.stringify({
         operations: readMapOperationQueue(),
-        payload: currentMapPayload(),
-        basePayload: cloudSyncedPayload,
         error: lastCloudSaveError,
         savedAt: new Date().toISOString()
       }));
