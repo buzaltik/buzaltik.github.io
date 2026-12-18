@@ -2,8 +2,11 @@ let IMG_W = 3734;
 let IMG_H = 5600;
 let bounds = [[0, 0], [IMG_H, IMG_W]];
 const STORAGE_MARKER_ZOOM_ANIMATION = "buzmap_marker_zoom_animation_v1";
+const STORAGE_MARKER_CLUSTERING = "buzmap_marker_clustering_v1";
 const STORAGE_POINT_MOVE_ENABLED = "buzmap_point_move_enabled_v1";
 let markerZoomAnimationEnabled = true;
+let markerClusteringEnabled = false;
+try { markerClusteringEnabled = localStorage.getItem(STORAGE_MARKER_CLUSTERING) === "1"; } catch {}
 let pointMoveEnabled = false;
 try { pointMoveEnabled = localStorage.getItem(STORAGE_POINT_MOVE_ENABLED) === "1"; } catch {}
 try {
@@ -22,6 +25,23 @@ const map = L.map("map", {
 L.control.zoom({ position: "bottomright" }).addTo(map);
 
 let $markerAnimationToggle = null;
+let $markerClusteringToggle = null;
+
+function updateMarkerClusteringToggle() {
+  if (!$markerClusteringToggle) return;
+  const state = markerClusteringEnabled ? "включена" : "выключена";
+  $markerClusteringToggle.setAttribute("aria-pressed", String(markerClusteringEnabled));
+  $markerClusteringToggle.setAttribute("aria-label", `Группировка меток ${state}. Нажмите, чтобы ${markerClusteringEnabled ? "выключить" : "включить"}.`);
+  $markerClusteringToggle.title = `Группировка близких меток одной категории: ${state}.`;
+  $markerClusteringToggle.classList.toggle("buzmapZoomMotion__button--active", markerClusteringEnabled);
+}
+
+function setMarkerClustering(enabled) {
+  markerClusteringEnabled = !!enabled;
+  try { localStorage.setItem(STORAGE_MARKER_CLUSTERING, markerClusteringEnabled ? "1" : "0"); } catch {}
+  updateMarkerClusteringToggle();
+  schedulePointCanvasDraw();
+}
 
 function updateMarkerAnimationToggle() {
   if (!$markerAnimationToggle) return;
@@ -62,9 +82,14 @@ markerZoomMotionControl.onAdd = () => {
   $markerAnimationToggle.type = "button";
   $markerAnimationToggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18m-4-3 4 3 4-3M17 21V3m-4 3 4-3 4 3"/></svg><i></i>`;
   $markerAnimationToggle.addEventListener("click", () => setMarkerZoomAnimation(!markerZoomAnimationEnabled));
+  $markerClusteringToggle = L.DomUtil.create("button", "buzmapZoomMotion__button", container);
+  $markerClusteringToggle.type = "button";
+  $markerClusteringToggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="12" cy="17" r="3"/><path d="M9.5 9 11 14m3.5-5L13 14"/></svg><i></i>`;
+  $markerClusteringToggle.addEventListener("click", () => setMarkerClustering(!markerClusteringEnabled));
   L.DomEvent.disableClickPropagation(container);
   L.DomEvent.disableScrollPropagation(container);
   updateMarkerAnimationToggle();
+  updateMarkerClusteringToggle();
   return container;
 };
 markerZoomMotionControl.addTo(map);
@@ -1687,6 +1712,7 @@ Object.assign(pointCanvas.style, {
 const pointCanvasContext = pointCanvas.getContext("2d");
 const pointCanvasIconCache = new Map();
 let canvasVisiblePoints = [];
+let canvasClusters = [];
 let markerRenderFrame = 0;
 let markerFiltersDirty = true;
 let pointCanvasDrawFrame = 0;
@@ -1768,12 +1794,10 @@ function drawPointCanvas() {
   pointCanvasContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
   pointCanvasContext.clearRect(0, 0, size.x, size.y);
 
-  for (const point of canvasVisiblePoints) {
-    const layerPoint = map.latLngToLayerPoint([point.y, point.x]);
-    const x = layerPoint.x - topLeft.x;
-    const y = layerPoint.y - topLeft.y;
-    if (x < -24 || y < -24 || x > size.x + 24 || y > size.y + 24) continue;
+  canvasClusters = markerClusteringEnabled ? buildPointClusters() : [];
+  const clusteredPointIds = new Set(canvasClusters.flatMap(cluster => cluster.points.map(point => point.id)));
 
+  const drawIcon = (point, x, y, iconSize = 39) => {
     const iconUrl = getPointCanvasIcon(point);
     let image = null;
     if (iconUrl) {
@@ -1786,18 +1810,105 @@ function drawPointCanvas() {
       }
     }
     if (image?.complete && image.naturalWidth) {
-      pointCanvasContext.drawImage(image, x - 20, y - 20, 39, 39);
-      continue;
+      pointCanvasContext.drawImage(image, x - iconSize / 2, y - iconSize / 2, iconSize, iconSize);
+      return;
     }
-
     pointCanvasContext.beginPath();
-    pointCanvasContext.arc(x, y, 7, 0, Math.PI * 2);
+    pointCanvasContext.arc(x, y, iconSize * 0.19, 0, Math.PI * 2);
     pointCanvasContext.fillStyle = hashColor(point.category || "building");
     pointCanvasContext.fill();
     pointCanvasContext.lineWidth = 2;
     pointCanvasContext.strokeStyle = "rgba(255,255,255,.9)";
     pointCanvasContext.stroke();
+  };
+
+  for (const point of canvasVisiblePoints) {
+    if (clusteredPointIds.has(point.id)) continue;
+    const screenPoint = map.latLngToContainerPoint([point.y, point.x]);
+    const x = screenPoint.x, y = screenPoint.y;
+    if (x < -24 || y < -24 || x > size.x + 24 || y > size.y + 24) continue;
+    drawIcon(point, x, y, 39);
   }
+
+  for (const cluster of canvasClusters) {
+    const { x, y, points } = cluster;
+    if (x < -32 || y < -32 || x > size.x + 32 || y > size.y + 32) continue;
+    drawIcon(points[0], x, y, 43);
+    const badgeX = x + 17, badgeY = y - 17;
+    const label = String(points.length);
+    pointCanvasContext.beginPath();
+    pointCanvasContext.arc(badgeX, badgeY, label.length > 2 ? 13 : 11, 0, Math.PI * 2);
+    pointCanvasContext.fillStyle = "#17111f";
+    pointCanvasContext.fill();
+    pointCanvasContext.lineWidth = 2.5;
+    pointCanvasContext.strokeStyle = "#f4eaff";
+    pointCanvasContext.stroke();
+    pointCanvasContext.fillStyle = "#fff";
+    pointCanvasContext.font = "800 10px system-ui, sans-serif";
+    pointCanvasContext.textAlign = "center";
+    pointCanvasContext.textBaseline = "middle";
+    pointCanvasContext.fillText(label, badgeX, badgeY + .5);
+  }
+}
+
+function buildPointClusters() {
+  const radius = 54;
+  const buckets = new Map();
+  const screenPoints = canvasVisiblePoints.map(point => ({
+    point,
+    screen: map.latLngToContainerPoint([point.y, point.x]),
+    category: point.category || "building"
+  }));
+  const parent = screenPoints.map((_, index) => index);
+  const find = index => { while (parent[index] !== index) { parent[index] = parent[parent[index]]; index = parent[index]; } return index; };
+  const join = (a, b) => { const rootA = find(a), rootB = find(b); if (rootA !== rootB) parent[rootB] = rootA; };
+  for (let i = 0; i < screenPoints.length; i++) {
+    const item = screenPoints[i];
+    const cellX = Math.floor(item.screen.x / radius), cellY = Math.floor(item.screen.y / radius);
+    for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+      const key = item.category + "|" + (cellX + ox) + "|" + (cellY + oy);
+      for (const otherIndex of buckets.get(key) || []) {
+        const other = screenPoints[otherIndex];
+        if (Math.hypot(item.screen.x - other.screen.x, item.screen.y - other.screen.y) <= radius) join(i, otherIndex);
+      }
+    }
+    const ownKey = item.category + "|" + cellX + "|" + cellY;
+    if (!buckets.has(ownKey)) buckets.set(ownKey, []);
+    buckets.get(ownKey).push(i);
+  }
+  const groups = new Map();
+  for (let i = 0; i < screenPoints.length; i++) {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(screenPoints[i]);
+  }
+  return [...groups.values()].filter(group => group.length > 1).map(group => ({
+    points: group.map(item => item.point),
+    x: group.reduce((sum, item) => sum + item.screen.x, 0) / group.length,
+    y: group.reduce((sum, item) => sum + item.screen.y, 0) / group.length
+  }));
+}
+
+function findClusterAtCanvasPoint(containerPoint) {
+  for (let index = canvasClusters.length - 1; index >= 0; index--) {
+    const cluster = canvasClusters[index];
+    const dx = cluster.x - containerPoint.x, dy = cluster.y - containerPoint.y;
+    if (dx * dx + dy * dy <= 27 * 27) return cluster;
+  }
+  return null;
+}
+
+function openCluster(cluster) {
+  const center = cluster.points.reduce((sum, point) => ({ x: sum.x + point.x / cluster.points.length, y: sum.y + point.y / cluster.points.length }), { x: 0, y: 0 });
+  if (map.getZoom() < map.getMaxZoom()) {
+    map.setView([center.y, center.x], Math.min(map.getMaxZoom(), map.getZoom() + 1), { animate: markerZoomAnimationEnabled });
+    return;
+  }
+  const categoryName = getCategoryTitle(cluster.points[0].category || "building");
+  const names = cluster.points.slice(0, 30).map(point => esc(point.name || categoryName)).join("<br>");
+  pointPopup.setLatLng([center.y, center.x]);
+  pointPopup.setContent(`<b>${esc(categoryName)} · ${cluster.points.length}</b><div class="popupDescription">${names}${cluster.points.length > 30 ? "<br>…" : ""}</div>`);
+  map.openPopup(pointPopup);
 }
 
 function findPointAtCanvasPoint(containerPoint) {
@@ -2340,6 +2451,8 @@ map.on("click", event => {
     redrawZoneDraft();
     return;
   }
+  const cluster = markerClusteringEnabled ? findClusterAtCanvasPoint(event.containerPoint) : null;
+  if (cluster) { openCluster(cluster); return; }
   const point = findPointAtCanvasPoint(event.containerPoint);
   if (point) openPointPopup([point.y, point.x], point);
 });
