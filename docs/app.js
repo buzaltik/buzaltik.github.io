@@ -2372,6 +2372,10 @@ function applyCloudMapPayload(payload) {
 }
 
 async function hydrateCloudAssets(payload) {
+  // Realtime can hydrate assets after every acknowledged save. Preserve the
+  // user's viewport across the entire async hydration, not just individual
+  // overlay replacements (which may happen after image-size lookup).
+  const previousView = mapOverlay ? { center: map.getCenter(), zoom: map.getZoom() } : null;
   if (payload.mapBackground !== "mapBackground") {
     assetCache.delete("mapBackground");
     setMapImage("map.webp", 3734, 5600);
@@ -2395,6 +2399,11 @@ async function hydrateCloudAssets(payload) {
   if (mapUrl) {
     const { width, height } = await getImageSize(mapUrl);
     setMapImage(mapUrl, width, height);
+  }
+  // Final restoration wins over any intermediate fitBounds from map/image
+  // replacement and protects against a save-triggered Realtime refresh.
+  if (previousView && mapOverlay) {
+    map.setView(previousView.center, previousView.zoom, { animate: false });
   }
 }
 
