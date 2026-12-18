@@ -1655,6 +1655,12 @@ function rebaseQueuedMapOperations(remotePayload, operations) {
   return rebased;
 }
 
+function collectUnqueuedLocalChanges(base, pendingOperations, localPayload) {
+  if (!base || !localPayload) return [...(pendingOperations || [])];
+  const projected = applyMapOperationsToPayload(base, pendingOperations || []);
+  const unsaved = buildMapOperations(projected, localPayload);
+  return [...(pendingOperations || []), ...unsaved];
+}
 function buildMapOperations(base, next) {
   const operations = [];
   if (!base || !next) return operations;
@@ -3295,10 +3301,9 @@ async function init() {
     // upload could create the operation queue.
     const recoveryBase = storedCloudBase || (initialMapBaselineAvailable ? initialMapState : null);
     if (recoveryBase) {
-      const queuedProjection = applyMapOperationsToPayload(recoveryBase, restoredOperationQueue);
-      const unsavedOperations = buildMapOperations(queuedProjection, currentMapPayload());
-      if (unsavedOperations.length) {
-        restoredOperationQueue.push(...unsavedOperations);
+      const recoveredQueue = collectUnqueuedLocalChanges(recoveryBase, restoredOperationQueue, currentMapPayload());
+      if (recoveredQueue.length !== restoredOperationQueue.length) {
+        restoredOperationQueue = recoveredQueue;
         await writeMapOperationQueue(restoredOperationQueue);
       }
     }
