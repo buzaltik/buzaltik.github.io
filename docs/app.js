@@ -4553,7 +4553,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
     if (kind === "loot" && !name) return setNotice("Укажите название ресурса.", true);
     if (kind === "loot" && !point?.id) return setNotice("Не удалось определить метку.", true);
     if (isPointProposal && !selectedCategory) return setNotice("Выберите категорию.", true);
-    if (kind !== "report" && (!Number.isFinite(proposedX) || proposedX < 0 || proposedX > 3734 || !Number.isFinite(proposedY) || proposedY < 0 || proposedY > 5600)) return setNotice("Положение должно оставаться внутри карты.", true);
+    if ((kind === "add" || kind === "edit") && (!Number.isFinite(proposedX) || proposedX < 0 || proposedX > 3734 || !Number.isFinite(proposedY) || proposedY < 0 || proposedY > 5600)) return setNotice("Положение должно оставаться внутри карты.", true);
 
     button.disabled = true;
     setNotice("Отправляю предложение…");
