@@ -173,8 +173,10 @@ jobs:
           additional_redirect_urls = ["http://127.0.0.1:3000"]
           jwt_expiry = 3600
 
-          [auth.email]
           enable_signup = true
+
+          [auth.email]
+          enabled = true
           enable_confirmations = false
 
           [storage]
@@ -192,6 +194,7 @@ jobs:
           eval "$(supabase status -o env)"
           {
             echo "API_URL=$API_URL"
+            echo "DB_URL=$DB_URL"
             echo "ANON_KEY=$ANON_KEY"
             echo "SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
           } >> "$GITHUB_ENV"
