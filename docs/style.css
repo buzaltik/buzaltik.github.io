@@ -725,3 +725,31 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .brandText{min-height:39px}
  .brandTitle{font-size:15px}
 }
+
+/* Authentication screens: finish the AfterDark conversion */
+.authGate{
+ background:
+   radial-gradient(ellipse at 50% 34%,rgba(190,65,28,.19),transparent 58%),
+   radial-gradient(ellipse at 50% 100%,rgba(104,39,25,.12),transparent 48%),
+   #100d0d!important;
+}
+.authGate__card{
+ background:linear-gradient(145deg,rgba(33,23,21,.99),rgba(20,15,14,.99))!important;
+ border-color:rgba(255,111,55,.24)!important;
+}
+.authGate__benefits{background:rgba(16,12,11,.72)!important;border-color:#493027!important}
+.authGate__actions input,.authGate__actions .field,.authGate__actions select,
+.authGate input,.authGate select,.authGate textarea{
+ background:#120d0c!important;color:#fff1e8!important;border-color:#493027!important;
+}
+.authGate input:focus,.authGate select:focus,.authGate textarea:focus,
+.authGate .field:focus-within{
+ border-color:#e85a2c!important;box-shadow:0 0 0 3px rgba(240,75,36,.14)!important;
+}
+.authGate input::placeholder,.authGate textarea::placeholder{color:#806e65!important}
+.authGate .btn--ghost,.authGate .btn--secondary{
+ border-color:#70402d!important;background:#241713!important;color:#ffe1ce!important;
+}
+.authGate .btn--ghost:hover,.authGate .btn--secondary:hover{
+ border-color:#e85a2c!important;background:#382019!important;
+}
