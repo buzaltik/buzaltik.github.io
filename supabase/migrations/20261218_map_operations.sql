@@ -49,7 +49,7 @@ begin
   if auth.uid() is null or not public.is_map_editor() then
     raise exception 'Недостаточно прав для изменения карты' using errcode = '42501';
   end if;
-  if jsonb_typeof(p_operations) <> 'array' then
+  if p_operations is null or jsonb_typeof(p_operations) <> 'array' then
     raise exception 'Очередь операций должна быть массивом' using errcode = '22023';
   end if;
   if jsonb_array_length(p_operations) = 0 or jsonb_array_length(p_operations) > 200 then
@@ -236,9 +236,10 @@ begin
 
     elsif op_type = 'category_folder_reorder' then
       current_folders := coalesce(current_payload->'categoryFolders', '[]'::jsonb);
-      select coalesce(array_agg(x.item->>'id' order by x.ord) filter (where x.item->>'id' = any(array(select jsonb_array_elements_text(op->'base_order')))), '{}'::text[])
+      select coalesce(array_agg(x.item->>'id' order by x.ord), '{}'::text[])
         into current_order_ids
-        from jsonb_array_elements(current_folders) with ordinality as x(item, ord);
+        from jsonb_array_elements(current_folders) with ordinality as x(item, ord)
+       where x.item->>'id' = any(array(select jsonb_array_elements_text(op->'base_order')));
       select coalesce(array_agg(value order by ord), '{}'::text[]) into base_order_ids
         from jsonb_array_elements_text(op->'base_order') with ordinality as x(value, ord);
       select coalesce(array_agg(value order by ord), '{}'::text[]) into desired_order_ids
