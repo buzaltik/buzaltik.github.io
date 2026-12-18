@@ -175,8 +175,17 @@ assert.ifError(removeError);
 
 let realtimeEvent = null;
 let realtimeResolve = null;
+let postgresChangesReadyResolve;
+const postgresChangesReady = new Promise(resolve => {
+  postgresChangesReadyResolve = resolve;
+});
 const channel = editorClient
   .channel(`atlas-ci-${id}`)
+  .on("system", "*", payload => {
+    if (payload?.extension === "postgres_changes" && payload?.status === "ok") {
+      postgresChangesReadyResolve(payload);
+    }
+  })
   .on("postgres_changes", {
     event: "UPDATE",
     schema: "public",
@@ -199,7 +208,12 @@ const subscribeStatus = await new Promise((resolve, reject) => {
   });
 });
 assert.equal(subscribeStatus, "SUBSCRIBED");
-console.log("Realtime channel subscribed.");
+console.log("Realtime WebSocket subscribed; waiting for postgres_changes readiness.");
+await Promise.race([
+  postgresChangesReady,
+  new Promise((_, reject) => setTimeout(() => reject(new Error("Realtime postgres_changes readiness was not acknowledged")), 15000))
+]);
+console.log("Realtime postgres_changes extension ready.");
 
 function waitForRealtimeEvent(timeoutMs, label) {
   return new Promise((resolve, reject) => {
