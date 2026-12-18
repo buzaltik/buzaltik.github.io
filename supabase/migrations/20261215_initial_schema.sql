@@ -73,7 +73,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   current_revision bigint;
   next_revision bigint;
@@ -118,7 +118,7 @@ begin
 
   return jsonb_build_object('ok', true, 'revision', next_revision);
 end;
-$;
+$$;
 
 
 revoke insert, update on public.map_state from authenticated;
