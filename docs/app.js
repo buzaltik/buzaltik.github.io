@@ -2148,7 +2148,16 @@ function syncRealtimeSubscriptions() {
   };
   if (currentRole !== "owner") proposalChanges.filter = `user_id=eq.${currentUser.id}`;
 
-  realtimeChannel = supabaseClient.channel(`map-live-${currentUser.id}`)
+  const subscribedUserId = currentUser.id;
+  realtimeChannel = supabaseClient.channel(`map-live-${subscribedUserId}`)
+    .on("system", "*", event => {
+      // SUBSCRIBED confirms the WebSocket join, not that the backend CDC
+      // listener is ready. Reconcile once postgres_changes confirms readiness
+      // so updates made during the startup/reconnect gap are not missed.
+      if (event?.extension !== "postgres_changes" || event?.status !== "ok") return;
+      if (currentUser?.id !== subscribedUserId || !mapApproved || !cloudReady) return;
+      void receiveRealtimeMapState();
+    })
     .on("postgres_changes", {
       event: "*",
       schema: "public",
