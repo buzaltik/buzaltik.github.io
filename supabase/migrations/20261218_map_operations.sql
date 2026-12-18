@@ -188,8 +188,17 @@ begin
            or (base_present and current_value is distinct from op->'base_value') then
           raise exception 'MAP_FOLDER_ASSIGNMENT_CONFLICT:%', category_id using errcode = '40001';
         end if;
-        if desired_present then current_assignments := jsonb_set(current_assignments, array[category_id], op->'folder_id', true);
-        else current_assignments := current_assignments - category_id;
+        if desired_present then
+          folder_id := op->>'folder_id';
+          if folder_id is null or not exists (
+            select 1 from jsonb_array_elements(coalesce(current_payload->'categoryFolders', '[]'::jsonb)) as x(item)
+            where x.item->>'id' = folder_id
+          ) then
+            raise exception 'MAP_FOLDER_ASSIGNMENT_CONFLICT:%', category_id using errcode = '40001';
+          end if;
+          current_assignments := jsonb_set(current_assignments, array[category_id], op->'folder_id', true);
+        else
+          current_assignments := current_assignments - category_id;
         end if;
         current_payload := jsonb_set(current_payload, '{categoryFolderAssignments}', current_assignments, true);
       end if;
