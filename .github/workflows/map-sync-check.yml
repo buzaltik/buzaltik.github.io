@@ -210,7 +210,7 @@ jobs:
             url: process.env.API_URL,
             publishableKey: process.env.ANON_KEY
           };
-          fs.writeFileSync("docs/supabase-config.js",
+          fs.writeFileSync("../docs/supabase-config.js",
             "window.PUTEVOY_SUPABASE = " + JSON.stringify(config) + ";\n");
           NODE
       - name: Test two real Auth users, granular writes, conflict handling, Storage and Realtime
