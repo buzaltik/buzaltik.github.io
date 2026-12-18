@@ -174,4 +174,33 @@ BEGIN
   END IF;
 END $;
 
+DO $
+DECLARE
+  result jsonb;
+  state jsonb;
+  folder_value jsonb := jsonb_build_object('id','f-del','name','Delete');
+BEGIN
+  UPDATE public.map_state
+     SET payload = jsonb_set(
+       jsonb_set(payload, '{categoryFolders}', coalesce(payload->'categoryFolders','[]'::jsonb) || jsonb_build_array(folder_value), true),
+       '{categoryFolderAssignments}',
+       coalesce(payload->'categoryFolderAssignments','{}'::jsonb) || jsonb_build_object('remote-category','f-del'),
+       true
+     )
+   WHERE id='main';
+  result := public.apply_map_operations(jsonb_build_array(jsonb_build_object(
+    'operation_id','80000000-0000-4000-8000-000000000001',
+    'type','category_folder_delete',
+    'folder_id','f-del',
+    'base_folder',folder_value
+  )));
+  SELECT payload INTO state FROM public.map_state WHERE id='main';
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(state->'categoryFolders') AS x(value) WHERE x.value->>'id'='f-del') THEN
+    RAISE EXCEPTION 'deleted folder remains in folder list';
+  END IF;
+  IF state#>>'{categoryFolderAssignments,remote-category}' IS NOT NULL THEN
+    RAISE EXCEPTION 'assignment to deleted folder remains';
+  END IF;
+END $;
+
 SELECT 'map sync PostgreSQL integration tests passed' AS result;
