@@ -71,7 +71,7 @@ begin
       point_id := point_value->>'id';
       if point_id is null then raise exception 'У точки отсутствует ID'; end if;
       current_points := coalesce(current_payload->'points', '[]'::jsonb);
-      select p into current_value from jsonb_array_elements(current_points) p where p->>'id' = point_id;
+      select x.value into current_value from jsonb_array_elements(current_points) as x(value) where x.value->>'id' = point_id;
       if current_value is null then
         current_payload := jsonb_set(current_payload, '{points}', current_points || jsonb_build_array(point_value), true);
       elsif current_value is distinct from point_value then
@@ -84,7 +84,7 @@ begin
         raise exception 'Некорректное изменение точки';
       end if;
       current_points := coalesce(current_payload->'points', '[]'::jsonb);
-      select p into point_value from jsonb_array_elements(current_points) p where p->>'id' = point_id;
+      select x.value into point_value from jsonb_array_elements(current_points) as x(value) where x.value->>'id' = point_id;
       if point_value is null then raise exception 'Точка % больше не существует', point_id; end if;
 
       for field_name in select jsonb_object_keys(op->'changes')
@@ -194,7 +194,7 @@ begin
       folder_id := entry_value->>'id';
       if folder_id is null or jsonb_typeof(entry_value) <> 'object' then raise exception 'Некорректная папка'; end if;
       current_folders := coalesce(current_payload->'categoryFolders', '[]'::jsonb);
-      select p into current_entry from jsonb_array_elements(current_folders) p where p->>'id' = folder_id;
+      select x.value into current_entry from jsonb_array_elements(current_folders) as x(value) where x.value->>'id' = folder_id;
       base_present := coalesce((op->>'base_exists')::boolean, false);
       if current_entry is not null and current_entry = entry_value then
         null;
@@ -233,9 +233,9 @@ begin
 
     elsif op_type = 'category_folder_reorder' then
       current_folders := coalesce(current_payload->'categoryFolders', '[]'::jsonb);
-      select coalesce(array_agg(value->>'id' order by ord) filter (where value->>'id' = any(array(select jsonb_array_elements_text(op->'base_order')))), '{}'::text[])
+      select coalesce(array_agg(x.item->>'id' order by x.ord) filter (where x.item->>'id' = any(array(select jsonb_array_elements_text(op->'base_order')))), '{}'::text[])
         into current_order_ids
-        from jsonb_array_elements(current_folders) with ordinality as x(value, ord);
+        from jsonb_array_elements(current_folders) with ordinality as x(item, ord);
       select coalesce(array_agg(value order by ord), '{}'::text[]) into base_order_ids
         from jsonb_array_elements_text(op->'base_order') with ordinality as x(value, ord);
       select coalesce(array_agg(value order by ord), '{}'::text[]) into desired_order_ids
@@ -247,13 +247,13 @@ begin
       else
         select coalesce(jsonb_agg(value order by rank), '[]'::jsonb) into current_folders
           from (
-            select f as value, array_position(desired_order_ids, f->>'id') as rank
-              from jsonb_array_elements(current_folders) f
-             where f->>'id' = any(desired_order_ids)
+            select x.folder as value, array_position(desired_order_ids, x.folder->>'id') as rank
+              from jsonb_array_elements(current_folders) as x(folder)
+             where x.folder->>'id' = any(desired_order_ids)
             union all
-            select f as value, 1000000 + ord::integer as rank
-              from jsonb_array_elements(current_folders) with ordinality as x(f, ord)
-             where not (f->>'id' = any(desired_order_ids))
+            select x.folder as value, 1000000 + x.ord::integer as rank
+              from jsonb_array_elements(current_folders) with ordinality as x(folder, ord)
+             where not (x.folder->>'id' = any(desired_order_ids))
           ) ordered;
         current_payload := jsonb_set(current_payload, '{categoryFolders}', current_folders, true);
       end if;
@@ -292,9 +292,9 @@ begin
 
     elsif op_type = 'category_order_reorder' then
       current_order := coalesce(current_payload->'categoryOrder', '[]'::jsonb);
-      select coalesce(array_agg(value #>> '{}' order by ord), '{}'::text[]) into current_order_ids
-        from jsonb_array_elements(current_order) with ordinality as x(value, ord)
-       where value #>> '{}' = any(array(select jsonb_array_elements_text(op->'base_order')));
+      select coalesce(array_agg(x.item #>> '{}' order by x.ord), '{}'::text[]) into current_order_ids
+        from jsonb_array_elements(current_order) with ordinality as x(item, ord)
+       where x.item #>> '{}' = any(array(select jsonb_array_elements_text(op->'base_order')));
       select coalesce(array_agg(value order by ord), '{}'::text[]) into base_order_ids
         from jsonb_array_elements_text(op->'base_order') with ordinality as x(value, ord);
       select coalesce(array_agg(value order by ord), '{}'::text[]) into desired_order_ids
@@ -307,12 +307,12 @@ begin
         select coalesce(jsonb_agg(to_jsonb(value) order by rank), '[]'::jsonb) into current_order
           from (
             select value #>> '{}' as value, array_position(desired_order_ids, value #>> '{}') as rank
-              from jsonb_array_elements(current_order) value
-             where value #>> '{}' = any(desired_order_ids)
+              from jsonb_array_elements(current_order) as x(item)
+             where x.item #>> '{}' = any(desired_order_ids)
             union all
-            select value #>> '{}' as value, 1000000 + ord::integer as rank
-              from jsonb_array_elements(current_order) with ordinality as x(value, ord)
-             where not (value #>> '{}' = any(desired_order_ids))
+            select x.item #>> '{}' as value, 1000000 + x.ord::integer as rank
+              from jsonb_array_elements(current_order) with ordinality as x(item, ord)
+             where not (x.item #>> '{}' = any(desired_order_ids))
           ) ordered;
         current_payload := jsonb_set(current_payload, '{categoryOrder}', current_order, true);
       end if;
@@ -321,7 +321,7 @@ begin
       entry_value := op->'entry';
       if jsonb_typeof(entry_value) <> 'object' or nullif(entry_value->>'id', '') is null then raise exception 'Некорректная запись журнала'; end if;
       current_order := coalesce(current_payload->'changeLog', '[]'::jsonb);
-      if not exists (select 1 from jsonb_array_elements(current_order) item where item->>'id' = entry_value->>'id') then
+      if not exists (select 1 from jsonb_array_elements(current_order) as x(item) where x.item->>'id' = entry_value->>'id') then
         current_order := jsonb_build_array(entry_value) || current_order;
         select coalesce(jsonb_agg(value order by ord), '[]'::jsonb) into current_order
           from jsonb_array_elements(current_order) with ordinality as x(value, ord) where ord <= 100;
