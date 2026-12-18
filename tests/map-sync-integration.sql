@@ -203,7 +203,7 @@ BEGIN
   END IF;
 END $$;
 
-DO $
+DO $$
 DECLARE
   result jsonb;
 BEGIN
@@ -224,6 +224,6 @@ BEGIN
   IF (SELECT payload#>>'{categoryFolderAssignments,medical}' FROM public.map_state WHERE id='main') IS NOT NULL THEN
     RAISE EXCEPTION 'invalid folder assignment was persisted';
   END IF;
-END $;
+END $$;
 
 SELECT 'map sync PostgreSQL integration tests passed' AS result;
