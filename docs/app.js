@@ -1474,7 +1474,7 @@ function receiveRealtimeChangeLog(payload) {
 
 async function receiveRealtimeMapState() {
   if (!mapApproved || !cloudReady) return;
-  if (cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain) return;
+  if (readMapOperationQueue().length || cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain) return;
   const payload = await fetchCloudMapState();
   if (!payload || cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain) return;
   applyCloudMapPayload(payload);
