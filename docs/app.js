@@ -1059,6 +1059,7 @@ function saveLocalState({ recordChanges = true } = {}) {
 
 let globalSaveProgressTimer = null;
 let globalSaveProgressValue = 0;
+let globalSaveProgressHideTimer = null;
 function showGlobalSaveProgress(state = "working", message = "Сохраняем изменения…") {
   let panel = document.getElementById("globalSaveProgress");
   if (!panel) {
@@ -1067,7 +1068,7 @@ function showGlobalSaveProgress(state = "working", message = "Сохраняем
     panel.className = "globalSaveProgress";
     panel.setAttribute("role", "status");
     panel.setAttribute("aria-live", "polite");
-    panel.innerHTML = '<div class="globalSaveProgress__top"><span class="globalSaveProgress__message"></span><b class="globalSaveProgress__percent">0%</b></div><div class="globalSaveProgress__track"><span></span></div><button class="globalSaveProgress__retry" type="button" hidden>Повторить сохранение</button>';
+    panel.innerHTML = '<div class="globalSaveProgress__top"><span class="globalSaveProgress__message"></span><span class="globalSaveProgress__result"><span class="globalSaveProgress__check" aria-hidden="true" hidden>✓</span><b class="globalSaveProgress__percent">0%</b></span></div><div class="globalSaveProgress__track"><span></span></div><button class="globalSaveProgress__retry" type="button" hidden>Повторить сохранение</button>';
     document.body.appendChild(panel);
     panel.querySelector(".globalSaveProgress__retry").addEventListener("click", async () => {
       const retry = panel.querySelector(".globalSaveProgress__retry");
@@ -1077,6 +1078,8 @@ function showGlobalSaveProgress(state = "working", message = "Сохраняем
       finishGlobalSaveProgress(ok);
     });
   }
+  clearTimeout(globalSaveProgressHideTimer);
+  globalSaveProgressHideTimer = null;
   panel.classList.add("globalSaveProgress--visible");
   panel.classList.toggle("globalSaveProgress--error", state === "error");
   panel.classList.toggle("globalSaveProgress--success", state === "success");
@@ -1084,6 +1087,7 @@ function showGlobalSaveProgress(state = "working", message = "Сохраняем
   panel.querySelector(".globalSaveProgress__percent").textContent = `${Math.round(globalSaveProgressValue)}%`;
   panel.querySelector(".globalSaveProgress__track span").style.width = `${globalSaveProgressValue}%`;
   panel.querySelector(".globalSaveProgress__retry").hidden = state !== "error";
+  panel.querySelector(".globalSaveProgress__check").hidden = state !== "success";
   if (state === "working" && !globalSaveProgressTimer) {
     globalSaveProgressTimer = setInterval(() => {
       globalSaveProgressValue = Math.min(92, globalSaveProgressValue + (globalSaveProgressValue < 60 ? 3 : globalSaveProgressValue < 82 ? 1.2 : 0.25));
@@ -1106,6 +1110,12 @@ function finishGlobalSaveProgress(success) {
   panel.querySelector(".globalSaveProgress__percent").textContent = "100%";
   panel.querySelector(".globalSaveProgress__track span").style.width = "100%";
   panel.querySelector(".globalSaveProgress__retry").hidden = !!success;
+  if (success) {
+    globalSaveProgressHideTimer = setTimeout(() => {
+      panel.classList.remove("globalSaveProgress--visible");
+      globalSaveProgressHideTimer = null;
+    }, 3500);
+  }
 }
 function setSyncStatus(message, failed = false) {
   const status = document.getElementById("syncStatus");
