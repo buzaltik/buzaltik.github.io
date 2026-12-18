@@ -1936,17 +1936,25 @@ function buildMapOperations(base, next) {
   return operations;
 }
 function mergePointEditorDraft(latestPoint, initialPoint, draft) {
-  if (!latestPoint || !initialPoint || !draft) return { point: latestPoint, changedFields: [] };
+  if (!latestPoint || !initialPoint || !draft) return { point: latestPoint, changedFields: [], conflicts: [] };
   const point = { ...latestPoint };
   const changedFields = [];
+  const conflicts = [];
   for (const field of ["name", "desc", "category", "descriptionImage", "markerIcon", "loot"]) {
     const initialValue = initialPoint[field] ?? (field === "loot" ? [] : null);
+    const latestValue = latestPoint[field] ?? (field === "loot" ? [] : null);
     const draftValue = draft[field] ?? (field === "loot" ? [] : null);
-    if (JSON.stringify(initialValue) === JSON.stringify(draftValue)) continue;
+    const localChanged = JSON.stringify(initialValue) !== JSON.stringify(draftValue);
+    const remoteChanged = JSON.stringify(initialValue) !== JSON.stringify(latestValue);
+    if (!localChanged) continue;
+    if (remoteChanged && JSON.stringify(latestValue) !== JSON.stringify(draftValue)) {
+      conflicts.push(field);
+      continue;
+    }
     point[field] = field === "loot" ? [...draftValue] : draftValue;
     changedFields.push(field);
   }
-  return { point, changedFields };
+  return { point, changedFields, conflicts };
 }
 
 function resolveEditorMode(previousUserId, nextUserId, wasAdmin, editorAuthorized, enterEditor) {
@@ -5411,6 +5419,13 @@ function openPointEditor(pointId) {
       markerIcon: selectedMarkerIcon || null,
       loot: lootPicker.getItems()
     });
+    if (mergedDraft.conflicts.length) {
+      button.disabled = false;
+      button.textContent = originalLabel;
+      const labels = { name: "названии", desc: "описании", category: "категории", descriptionImage: "картинке описания", markerIcon: "иконке", loot: "списке ресурсов" };
+      alert("Эту метку одновременно изменил другой редактор в поле: " + mergedDraft.conflicts.map(field => labels[field] || field).join(", ") + ". Скопируйте свой текст, закройте окно и откройте метку заново, чтобы выбрать актуальную версию.");
+      return;
+    }
     rawPoints[latestPointIndex] = mergedDraft.point;
     enabledCategories.add(mergedDraft.point.category);
     saveLocalState();
