@@ -481,6 +481,7 @@ let cloudSaveTimer = null;
 let mapRevision = 0;
 let cloudSyncedPayload = null;
 let realtimeMapSyncSequence = 0;
+let realtimeRefreshQueued = false;
 const STORAGE_MAP_OP_QUEUE = "buzmap_pending_operations_v1";
 const STORAGE_CONFLICT_DRAFT = "buzmap_conflict_draft_v1";
 function mapOperationQueueStorageKey() { return `${STORAGE_MAP_OP_QUEUE}:${currentUser?.id || "anonymous"}`; }
@@ -1785,6 +1786,10 @@ async function saveCloudState() {
   } finally {
     cloudSaveInFlight = false;
     for (const resolve of cloudSaveWaiters.splice(0)) resolve(finalResult);
+    if (realtimeRefreshQueued) {
+      realtimeRefreshQueued = false;
+      Promise.resolve().then(() => { void receiveRealtimeMapState(); });
+    }
   }
 }
 
@@ -1884,6 +1889,13 @@ function receiveRealtimeChangeLog(payload) {
 
 async function receiveRealtimeMapState() {
   if (!mapApproved || !cloudReady) return;
+  // Do not replay an in-flight batch over a newer Realtime snapshot. Wait for
+  // its RPC acknowledgement, then fetch the latest state with the queue cleared
+  // (or preserved on failure).
+  if (cloudSaveInFlight) {
+    realtimeRefreshQueued = true;
+    return;
+  }
   const syncSequence = ++realtimeMapSyncSequence;
   // Capture the last acknowledged base before fetching. fetchCloudMapState must
   // never advance this base implicitly: doing so would turn a real concurrent
