@@ -447,6 +447,18 @@ try {
   await contributorPage.locator("#proposalLootInput").fill("Browser suggested ore");
   await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
+  await contributorPage.waitForTimeout(1500);
+  const proposalSubmissionDiagnostic = await contributorPage.evaluate(() => ({
+    notice: document.getElementById("proposalFormNotice")?.textContent || "",
+    modalTitle: document.getElementById("adminModalTitle")?.textContent || "",
+    lootItems: document.querySelectorAll("#proposalLootList .lootChip").length,
+    inputValue: document.getElementById("proposalLootInput")?.value || "",
+    userId: currentUser?.id || null,
+    profileNickname: currentProfile?.nickname || null
+  }));
+  if (proposalSubmissionDiagnostic.notice.startsWith("Не удалось")) {
+    throw new Error(`Browser correction submission failed: ${JSON.stringify(proposalSubmissionDiagnostic)}`);
+  }
   const editProposal = await waitFor("the registered user's point correction with its proposed loot list to be stored", async () => {
     const { data, error } = await admin.from("map_proposals")
       .select("id,kind,point_id,name,status,loot_items")
