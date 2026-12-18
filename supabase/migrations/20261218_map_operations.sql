@@ -78,11 +78,17 @@ begin
           raise exception 'Недопустимое поле точки: %', field_name;
         end if;
         current_value := point_value->field_name;
-        if current_value is distinct from (op->'base')->field_name
-           and current_value is distinct from (op->'changes')->field_name then
+        if (point_value ? field_name) is distinct from (coalesce(op->'base_present', '[]'::jsonb) ? field_name)
+           or ((point_value ? field_name) and current_value is distinct from (op->'base')->field_name
+               and current_value is distinct from (op->'changes')->field_name
+               and not (coalesce(op->'remove', '[]'::jsonb) ? field_name)) then
           raise exception 'MAP_FIELD_CONFLICT:%:%', point_id, field_name using errcode = '40001';
         end if;
-        point_value := jsonb_set(point_value, array[field_name], (op->'changes')->field_name, true);
+        if coalesce(op->'remove', '[]'::jsonb) ? field_name then
+          point_value := point_value - field_name;
+        else
+          point_value := jsonb_set(point_value, array[field_name], (op->'changes')->field_name, true);
+        end if;
       end loop;
 
       select coalesce(jsonb_agg(case when p->>'id' = point_id then point_value else p end order by ord), '[]'::jsonb)
