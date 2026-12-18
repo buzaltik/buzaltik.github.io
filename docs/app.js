@@ -1357,7 +1357,7 @@ function buildMapOperations(base, next) {
     }
     if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "point_patch", point_id: id, base: baseFields, changes });
   }
-  for (const id of beforePoints.keys()) if (!afterPoints.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "point_delete", point_id: id });
+  for (const [id, point] of beforePoints) if (!afterPoints.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "point_delete", point_id: id, base_point: point });
   const sections = ["categoryOrder","categoryMeta","lootCatalog","categoryFolders","categoryFolderAssignments","mapBackground","changeLog"];
   const changes = {}, baseFields = {};
   for (const key of sections) if (JSON.stringify(base[key]) !== JSON.stringify(next[key])) { changes[key] = next[key] === undefined ? null : next[key]; baseFields[key] = base[key] === undefined ? null : base[key]; }
