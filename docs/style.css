@@ -483,3 +483,26 @@ button{color:inherit}
 @media(max-width:600px){.globalSaveProgress{bottom:12px}}
 
 .globalSaveProgress__result{display:inline-flex;align-items:center;gap:8px}.globalSaveProgress__check{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#43b875;color:#102719;font-size:15px;font-weight:900;line-height:1;box-shadow:0 0 0 3px rgba(67,184,117,.14);animation:globalSaveCheckIn .22s ease-out}.globalSaveProgress__check[hidden]{display:none}@keyframes globalSaveCheckIn{from{transform:scale(.55);opacity:0}to{transform:scale(1);opacity:1}}
+
+/* Compact category browser and folder controls */
+.categoryFolderToolbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:-2px 0 2px;padding:8px 9px;border:1px solid #342a40;border-radius:11px;background:rgba(20,16,27,.96);backdrop-filter:blur(10px)}
+.categoryFolderToolbar__label{font-size:10px;font-weight:800;letter-spacing:.02em;color:#cbb8df}
+.categoryFolderToolbar__actions{display:flex;gap:6px;flex-wrap:wrap}
+.categoryFolderToolbar__actions .btn{min-height:27px;padding:4px 8px;font-size:9px;border-radius:8px}
+.categories{gap:8px;padding:9px}
+.catFolder{gap:5px}
+.catFolder__head{min-height:33px;padding:4px 7px;gap:6px;border-radius:9px}
+.catFolder__toggle{width:18px;height:20px;flex-basis:18px}
+.catFolder__toggle input{width:13px;height:13px}
+.catFolder__name{font-size:10px}
+.catFolder__count{min-width:18px;padding:1px 5px;font-size:8px}
+.catFolder__collapse{width:21px;height:21px;flex-basis:21px}
+.cat{min-height:43px;padding:6px 7px;gap:2px 5px;border-radius:10px}
+.cat__left{gap:5px}
+.cat__name{font-size:9px;line-height:1.15}
+.cat .dot{width:7px;height:7px;flex-basis:7px}
+.cat__count{min-width:22px;padding:1px 5px;font-size:8px}
+.cat__toggle{width:19px;height:20px}
+.cat__toggle input{width:13px;height:13px}
+.catFolder__actions .iconBtn{width:21px;height:21px}
+@media(max-width:420px){.categoryFolderToolbar{align-items:flex-start}.categoryFolderToolbar__actions{width:100%}.categoryFolderToolbar__actions .btn{flex:1}.categories{padding:7px;gap:7px}.catFolder{gap:4px}.cat{min-height:40px;padding:5px 6px}}
