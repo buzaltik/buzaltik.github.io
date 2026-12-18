@@ -83,6 +83,32 @@ test("unknown cloud baseline is treated conservatively as sync work", () => {
   assert.equal(hasPendingMapSyncChanges(null, { points: [] }, []), true);
 });
 
+test("two description edits create exactly two point operations even when the loaded map has legacy fields and numeric strings", () => {
+  const base = {
+    points: [
+      { id: "p1", name: "One", desc: "", category: "other", x: "10", y: "20", loot: "A, B", icon: "legacy", transient: true },
+      { id: "p2", name: "Two", desc: "", category: "building", x: "30", y: "40", loot: ["A", "B"], icon: "legacy" }
+    ]
+  };
+  const local = clone(base);
+  local.points[0].desc = "тест";
+  local.points[1].desc = "тест";
+  const operations = buildMapOperations(base, local);
+  assert.equal(operations.length, 2);
+  assert.deepEqual(clone(operations.map(operation => operation.point_id)), ["p1", "p2"]);
+  assert.deepEqual(clone(operations.map(operation => operation.changes)), [{ desc: "тест" }, { desc: "тест" }]);
+});
+
+test("normalization-only differences do not create point operations", () => {
+  const base = {
+    points: [{ id: "p1", name: null, desc: null, category: "other", x: "10", y: "20", loot: "B, A", icon: "legacy", transient: true }]
+  };
+  const normalized = {
+    points: [{ id: "p1", name: "", desc: "", category: "building", x: 10, y: 20, loot: ["A", "B"] }]
+  };
+  assert.equal(buildMapOperations(base, normalized).length, 0);
+});
+
 test("different fields of the same point combine without overwriting", () => {
   const base = { points: [{ id: "p1", name: "Old", desc: "Old" }] };
   const local = clone(base);
