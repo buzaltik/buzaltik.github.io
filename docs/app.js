@@ -1907,8 +1907,17 @@ function buildMapOperations(base, next) {
   });
   return operations;
 }
+function hasPendingMapSyncChanges(basePayload, nextPayload, queuedOperations = []) {
+  if (Array.isArray(queuedOperations) && queuedOperations.length) return true;
+  // Until a trustworthy acknowledged baseline is available, be conservative:
+  // let the normal save path recover it instead of dropping a possible edit.
+  if (!basePayload || !nextPayload) return true;
+  return buildMapOperations(basePayload, nextPayload).length > 0;
+}
 function scheduleCloudSave() {
   if (!supabaseClient || !cloudReady || !currentUser || !editorAuthorized) return;
+  const basePayload = cloudSyncedPayload || (initialMapBaselineAvailable ? initialMapState : null);
+  if (!hasPendingMapSyncChanges(basePayload, currentMapPayload(), readMapOperationQueue())) return;
   setSyncStatus("Есть несохранённые изменения…");
   clearTimeout(cloudSaveTimer);
   cloudSaveTimer = setTimeout(() => {
