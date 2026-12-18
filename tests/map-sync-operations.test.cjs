@@ -11,8 +11,8 @@ assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/
 
 let sequence = 0;
 const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
-vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload };`, sandbox);
-const { buildMapOperations, applyMapOperationsToPayload } = sandbox.mapSyncTestApi;
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations } = sandbox.mapSyncTestApi;
 const clone = value => JSON.parse(JSON.stringify(value));
 
 test("different fields of the same point combine without overwriting", () => {
@@ -103,4 +103,27 @@ test("category metadata field removal does not replace the whole category", () =
   const remote = { categoryMeta: { medical: { title: "Remote title", description: "Old", icon: "icon" } } };
   const merged = applyMapOperationsToPayload(remote, [operation]);
   assert.deepEqual(clone(merged.categoryMeta.medical), { title: "Remote title", icon: "icon" });
+});
+
+test("conflict resolution rebases an explicit local choice on the latest remote field", () => {
+  const base = { points: [{ id: "p1", name: "Old" }] };
+  const local = { points: [{ id: "p1", name: "My local name" }] };
+  const queue = buildMapOperations(base, local);
+  const remote = { points: [{ id: "p1", name: "Other editor name" }] };
+  const rebased = rebaseQueuedMapOperations(remote, queue);
+  const merged = applyMapOperationsToPayload(remote, rebased);
+  assert.deepEqual(clone(merged.points[0]), { id: "p1", name: "My local name" });
+  assert.equal(rebased[0].base.name, "Other editor name");
+});
+
+test("conflict resolution can retain a local category property without replacing remote properties", () => {
+  const base = { categoryMeta: { medical: { title: "Old title", description: "Old description" } } };
+  const local = clone(base);
+  local.categoryMeta.medical.description = "My description";
+  const queue = buildMapOperations(base, local);
+  const remote = { categoryMeta: { medical: { title: "Remote title", description: "Other description" } } };
+  const rebased = rebaseQueuedMapOperations(remote, queue);
+  const merged = applyMapOperationsToPayload(remote, rebased);
+  assert.deepEqual(clone(merged.categoryMeta.medical), { title: "Remote title", description: "My description" });
+  assert.equal(rebased[0].base_values.description, "Other description");
 });
