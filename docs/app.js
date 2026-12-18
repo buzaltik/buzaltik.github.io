@@ -371,6 +371,7 @@ const $clearCatsBtn = document.getElementById("clearCatsBtn");
 const $checkCatsBtn = document.getElementById("checkCatsBtn");
 const $presetSelect = document.getElementById("presetSelect");
 const $presetNewBtn = document.getElementById("presetNewBtn");
+const $presetCollapseBtn = document.getElementById("presetCollapseBtn");
 const $presetApplyBtn = document.getElementById("presetApplyBtn");
 const $presetSaveBtn = document.getElementById("presetSaveBtn");
 const $presetDeleteBtn = document.getElementById("presetDeleteBtn");
@@ -638,6 +639,12 @@ function applyCategoryPreset(id) {
 
 $presetSelect?.addEventListener("change", renderCategoryPresets);
 $presetApplyBtn?.addEventListener("click", () => applyCategoryPreset($presetSelect?.value));
+$presetCollapseBtn?.addEventListener("click", () => {
+  const collapsed = $presetPanel?.classList.toggle("presetPanel--collapsed");
+  $presetCollapseBtn.setAttribute("aria-expanded", String(!collapsed));
+  $presetCollapseBtn.textContent = collapsed ? "⌄" : "⌃";
+});
+
 $presetNewBtn?.addEventListener("click", () => {
   if (!currentUser) return openAuthModal("signup");
   const name = prompt("Название пресета");
