@@ -49,9 +49,11 @@ begin
   if auth.uid() is null or not public.is_map_editor() then
     raise exception 'Недостаточно прав для изменения карты' using errcode = '42501';
   end if;
-  if jsonb_typeof(p_operations) <> 'array' or jsonb_array_length(p_operations) = 0
-     or jsonb_array_length(p_operations) > 200 then
-    raise exception 'Некорректная очередь операций' using errcode = '22023';
+  if jsonb_typeof(p_operations) <> 'array' then
+    raise exception 'Очередь операций должна быть массивом' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_operations) = 0 or jsonb_array_length(p_operations) > 200 then
+    raise exception 'Некорректное количество операций' using errcode = '22023';
   end if;
 
   select s.payload, s.revision into current_payload, current_revision
@@ -333,7 +335,7 @@ begin
       if jsonb_typeof(op->'changes') <> 'object' then raise exception 'Некорректное изменение настроек'; end if;
       for field_name in select jsonb_object_keys(op->'changes')
       loop
-        if field_name not in ('categoryOrder','categoryMeta','lootCatalog','categoryFolders','categoryFolderAssignments','mapBackground','changeLog') then
+        if field_name <> 'mapBackground' then
           raise exception 'Недопустимый раздел карты: %', field_name;
         end if;
         current_value := current_payload->field_name;
