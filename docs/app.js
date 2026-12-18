@@ -532,6 +532,7 @@ let pendingProposalCount = 0;
 let activeProposalView = "";
 let proposalRenderGeneration = 0;
 let initialMapState = null;
+let initialMapBaselineAvailable = false;
 const dirtyAssetKeys = new Set();
 let supabaseSetupError = false;
 let categoryOrder = [];
@@ -1805,7 +1806,7 @@ async function saveCloudStateOnce() {
       cloudSyncedPayload = await readCloudSyncedPayload();
       if (!cloudSyncedPayload) {
         const latest = await fetchCloudMapState();
-        cloudSyncedPayload = latest || (initialMapState ? JSON.parse(JSON.stringify(initialMapState)) : null);
+        cloudSyncedPayload = latest || (initialMapBaselineAvailable && initialMapState ? JSON.parse(JSON.stringify(initialMapState)) : null);
         if (!cloudSyncedPayload) throw new Error("Не удалось восстановить базовую версию карты.");
         await writeCloudSyncedPayload(cloudSyncedPayload);
       }
@@ -3255,6 +3256,7 @@ async function init() {
       setMapImage(publishedMap, width, height);
     }
     initialMapState = JSON.parse(JSON.stringify(currentMapPayload()));
+    initialMapBaselineAvailable = true;
     loadLocalState();
     const savedPoints = localStorage.getItem(STORAGE_POINTS);
     if (savedPoints) {
@@ -3275,8 +3277,10 @@ async function init() {
   } catch (err) {
     console.error("Points load error", err);
     $stats.textContent = "Ошибка загрузки points.json";
-    rawPoints = [];
-    initialMapState = JSON.parse(JSON.stringify(currentMapPayload()));
+    if (!initialMapBaselineAvailable) {
+      rawPoints = [];
+      initialMapState = null;
+    }
   }
 
   let cloudPayload = null;
@@ -3289,7 +3293,7 @@ async function init() {
     // On startup, compare the browser's persisted map with its last acknowledged
     // cloud base. This recovers edits saved locally before an offline/failed
     // upload could create the operation queue.
-    const recoveryBase = storedCloudBase || initialMapState || cloudPayload;
+    const recoveryBase = storedCloudBase || (initialMapBaselineAvailable ? initialMapState : null);
     if (recoveryBase) {
       const queuedProjection = applyMapOperationsToPayload(recoveryBase, restoredOperationQueue);
       const unsavedOperations = buildMapOperations(queuedProjection, currentMapPayload());
