@@ -753,3 +753,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .authGate .btn--ghost:hover,.authGate .btn--secondary:hover{
  border-color:#e85a2c!important;background:#382019!important;
 }
+
+/* Crisp vector compass wordmark — no badge, no image crop */
+.topbarIdentity{display:flex;align-items:center;gap:8px}
+.brandMark{width:46px!important;height:46px!important;flex:0 0 46px!important;display:grid!important;place-items:center!important;padding:0!important;overflow:visible!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.brandLogo{display:block;width:46px!important;height:46px!important;object-fit:contain!important;clip-path:none!important;mix-blend-mode:normal!important;filter:drop-shadow(0 0 5px rgba(240,75,36,.42))!important;transform:none!important}
+.brandText{display:flex;align-items:center;min-height:46px}
+.brandTitle{font-size:19px;letter-spacing:-.04em;text-shadow:0 1px 12px rgba(255,111,55,.12)}
+@media(max-width:600px){.brandMark{width:39px!important;height:39px!important;flex-basis:39px!important}.brandLogo{width:39px!important;height:39px!important}.brandText{min-height:39px}.brandTitle{font-size:15px}}
