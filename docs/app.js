@@ -1643,11 +1643,12 @@ function buildMapOperations(base, next) {
   for (const [id, folder] of beforeFolders) if (!afterFolders.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_delete", folder_id: id, base_folder: folder });
   const baseFolderOrder = (base.categoryFolders || []).map(folder => folder.id);
   const nextFolderOrder = (next.categoryFolders || []).map(folder => folder.id);
-  const commonFolders = new Set(baseFolderOrder.filter(id => nextFolderOrder.includes(id)));
-  const baseCommonFolderOrder = baseFolderOrder.filter(id => commonFolders.has(id));
-  const nextCommonFolderOrder = nextFolderOrder.filter(id => commonFolders.has(id));
-  if (baseCommonFolderOrder.join("|") !== nextCommonFolderOrder.join("|")) {
-    operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_reorder", base_order: baseCommonFolderOrder, order: nextCommonFolderOrder });
+  const expectedFolderOrder = baseFolderOrder.filter(id => nextFolderOrder.includes(id));
+  for (const [position, id] of nextFolderOrder.entries()) {
+    if (!baseFolderOrder.includes(id)) expectedFolderOrder.splice(Math.min(position, expectedFolderOrder.length), 0, id);
+  }
+  if (expectedFolderOrder.join("|") !== nextFolderOrder.join("|")) {
+    operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_reorder", base_order: expectedFolderOrder, order: nextFolderOrder });
   }
 
   const beforeLoot = new Set(base.lootCatalog || []), afterLoot = new Set(next.lootCatalog || []);
@@ -1657,11 +1658,12 @@ function buildMapOperations(base, next) {
   const beforeOrder = base.categoryOrder || [], afterOrder = next.categoryOrder || [];
   for (const categoryId of beforeOrder) if (!afterOrder.includes(categoryId)) operations.push({ operation_id: crypto.randomUUID(), type: "category_order_item", action: "remove", category_id: categoryId });
   for (const [position, categoryId] of afterOrder.entries()) if (!beforeOrder.includes(categoryId)) operations.push({ operation_id: crypto.randomUUID(), type: "category_order_item", action: "add", category_id: categoryId, position });
-  const commonCategories = new Set(beforeOrder.filter(id => afterOrder.includes(id)));
-  const baseCommonCategoryOrder = beforeOrder.filter(id => commonCategories.has(id));
-  const nextCommonCategoryOrder = afterOrder.filter(id => commonCategories.has(id));
-  if (baseCommonCategoryOrder.join("|") !== nextCommonCategoryOrder.join("|")) {
-    operations.push({ operation_id: crypto.randomUUID(), type: "category_order_reorder", base_order: baseCommonCategoryOrder, order: nextCommonCategoryOrder });
+  const expectedCategoryOrder = beforeOrder.filter(id => afterOrder.includes(id));
+  for (const [position, id] of afterOrder.entries()) {
+    if (!beforeOrder.includes(id)) expectedCategoryOrder.splice(Math.min(position, expectedCategoryOrder.length), 0, id);
+  }
+  if (expectedCategoryOrder.join("|") !== afterOrder.join("|")) {
+    operations.push({ operation_id: crypto.randomUUID(), type: "category_order_reorder", base_order: expectedCategoryOrder, order: afterOrder });
   }
 
   const beforeLog = new Map((base.changeLog || []).map(entry => [entry.id, entry]));
