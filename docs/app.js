@@ -4368,7 +4368,7 @@ function renderChangeJournalPanel() {
 }
 
 function proposalKindTitle(kind) {
-  return kind === "add" ? "Новая метка" : kind === "edit" ? "Исправление метки" : "Жалоба на метку";
+  return kind === "add" ? "Новая метка" : kind === "edit" ? "Исправление метки" : kind === "loot" ? "Новый ресурс метки" : "Жалоба на метку";
 }
 
 function proposalStatusTitle(status, kind) {
@@ -4458,7 +4458,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
   if (!currentUser || !mapApproved || editorAuthorized) return;
   if (!currentProfile?.nickname) { openNicknameModal(true); return; }
   if (!["add", "edit", "report"].includes(kind)) return;
-  if ((kind === "edit" || kind === "report" || kind === "loot") && !point) return;
+  if ((kind === "edit" || kind === "report") && !point) return;
 
   const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить исправление" : "Пожаловаться на метку";
   const isPointProposal = kind === "add" || kind === "edit";
@@ -4702,11 +4702,18 @@ async function renderProposalModal(view) {
     const status = proposal.status || "pending";
     const isPending = status === "pending";
     let detail = "";
-    if (proposal.kind === "add") {
+    if (proposal.kind === "loot") {
+      detail = `<div><strong>Метка:</strong> ${esc(point ? (point.name || getCategoryTitle(point.category)) : "Точка больше не найдена")}</div><div><strong>Предлагаемый ресурс:</strong> ${esc(proposal.name || "")}</div>${proposal.description ? `<div><strong>Комментарий:</strong> ${esc(proposal.description)}</div>` : ""}`;
+    } else if (proposal.kind === "add") {
       detail = `<div><strong>Новая метка:</strong> ${esc(proposal.name || categoryTitle || "Без названия")} · ${esc(categoryTitle)}</div>`;
     } else if (proposal.kind === "edit") {
       const currentLabel = point ? `${point.name || getCategoryTitle(point.category)} · ${getCategoryTitle(point.category)}` : "Точка больше не найдена";
-      detail = `<div><strong>Метка:</strong> ${esc(currentLabel)}</div><div class="proposalDiff"><div class="proposalDiff__current">Сейчас: ${esc(getPointDescription(point) || "описание пустое")}</div><div class="proposalDiff__new">Предлагается: ${esc(proposal.name || "Без названия")} · ${esc(categoryTitle)} — ${esc(proposal.description || "описание без изменений")}</div></div>`;
+      const currentLoot = getPointLoot(point);
+      const proposedLoot = Array.isArray(proposal.loot_items) ? parseLootItems(proposal.loot_items) : null;
+      const lootDiff = proposedLoot
+        ? `<div class="proposalDiff"><div class="proposalDiff__current">Добыча сейчас: ${esc(currentLoot.join(", ") || "список пуст")}</div><div class="proposalDiff__new">Предлагаемая добыча: ${esc(proposedLoot.join(", ") || "список пуст")}</div></div>`
+        : `<div class="helpText">Список добычи не меняется.</div>`;
+      detail = `<div><strong>Метка:</strong> ${esc(currentLabel)}</div><div class="proposalDiff"><div class="proposalDiff__current">Сейчас: ${esc(getPointDescription(point) || "описание пустое")}</div><div class="proposalDiff__new">Предлагается: ${esc(proposal.name || "Без названия")} · ${esc(categoryTitle)} — ${esc(proposal.description || "описание без изменений")}</div></div>${lootDiff}`;
     } else {
       detail = `<div><strong>Метка:</strong> ${esc(point ? (point.name || getCategoryTitle(point.category)) : "Точка больше не найдена")}</div><div><strong>Описание проблемы:</strong><br>${esc(proposal.description || "").replace(/\r?\n/g, "<br>")}</div>`;
     }
@@ -4718,7 +4725,7 @@ async function renderProposalModal(view) {
     const actions = ownerView && isPending ? `<div class="proposalCard__actions">
       ${proposal.kind === "report"
         ? `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}">Отметить рассмотренной</button>`
-        : `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}" ${proposal.kind === "edit" && !point ? "disabled" : ""}>Принять и внести</button>`}
+        : `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}" ${(proposal.kind === "edit" || proposal.kind === "loot") && !point ? "disabled" : ""}>${proposal.kind === "loot" ? "Добавить ресурс" : "Принять и внести"}</button>`}
       <button class="btn btn--ghost danger" type="button" data-proposal-review="rejected" data-proposal-id="${esc(proposal.id)}">Отклонить</button>
     </div>` : "";
     return `<article class="proposalCard">
@@ -4783,7 +4790,7 @@ async function reviewMapProposal(proposal, status, button) {
     let payload = null;
     if (approving && proposal.kind !== "report") {
       if (!cloudReady || !Array.isArray(rawPoints)) throw new Error("Общая карта ещё не загружена. Обновите страницу и попробуйте снова.");
-      if ((proposal.kind === "edit") && !rawPoints.some(item => String(item.id) === String(proposal.point_id))) {
+      if ((proposal.kind === "edit" || proposal.kind === "loot") && !rawPoints.some(item => String(item.id) === String(proposal.point_id))) {
         throw new Error("Этой метки больше нет на карте; предложение нельзя применить.");
       }
       previousPoints = JSON.parse(JSON.stringify(rawPoints));
@@ -4808,6 +4815,12 @@ async function reviewMapProposal(proposal, status, button) {
         rawPoints.push(acceptedPoint);
         enabledCategories.add(acceptedPoint.category);
         if (!categoryOrder.includes(acceptedPoint.category)) categoryOrder.push(acceptedPoint.category);
+      } else if (proposal.kind === "loot") {
+        acceptedPoint = rawPoints.find(item => String(item.id) === String(proposal.point_id));
+        if (getPointLoot(acceptedPoint).some(item => lootKey(item) === lootKey(proposal.name))) {
+          throw new Error("Этот ресурс уже указан у метки или в общей категории.");
+        }
+        acceptedPoint.loot = parseLootItems([...parseLootItems(acceptedPoint.loot), proposal.name]);
       } else {
         acceptedPoint = rawPoints.find(item => String(item.id) === String(proposal.point_id));
         acceptedPoint.name = proposal.name || acceptedPoint.name;
