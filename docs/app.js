@@ -2921,17 +2921,24 @@ async function init() {
   }
 
   let cloudPayload = null;
+  let restoredOperationQueue = [];
   try {
+    restoredOperationQueue = await hydrateMapOperationQueue();
     cloudPayload = await fetchCloudMapState();
     if (cloudPayload) {
-      applyCloudMapPayload(cloudPayload);
+      cloudSyncedPayload = JSON.parse(JSON.stringify(cloudPayload));
+      const startupPayload = applyMapOperationsToPayload(cloudPayload, restoredOperationQueue);
+      applyCloudMapPayload(startupPayload);
       recoveredLegacyCategoryConfig = pendingCategoryConfig
         ? false
         : restoreLegacyLocalCategoryConfig(legacyLocalCategoryConfig);
       if (pendingCategoryConfig) applyPendingCategoryConfig(pendingCategoryConfig);
       localStorage.setItem(STORAGE_LOCAL_CATEGORY_RECOVERY, "1");
       await hydrateCloudAssets(currentMapPayload());
-      setSyncStatus("Общая карта загружена");
+      persistCloudPayloadLocally();
+      setSyncStatus(restoredOperationQueue.length
+        ? "Восстановлены несохранённые изменения — отправляю очередь…"
+        : "Общая карта загружена");
     }
   } catch (error) {
     console.warn("Не удалось загрузить общую карту или её изображения:", error);
@@ -2947,7 +2954,9 @@ async function init() {
   restoreEnabledCategorySelection();
   buildCategories(rawPoints);
   applyFiltersAndRender();
-  if (editorAuthorized && (!cloudPayload || pendingCategoryConfig || recoveredLegacyCategoryConfig || lootCatalogNeedsPersist)) await saveCloudState();
+  if (editorAuthorized && (!cloudPayload || restoredOperationQueue.length || pendingCategoryConfig || recoveredLegacyCategoryConfig || lootCatalogNeedsPersist)) {
+    await saveCloudState();
+  }
 }
 
 $search?.addEventListener("input", (e) => {
