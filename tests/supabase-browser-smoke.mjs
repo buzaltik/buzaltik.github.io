@@ -150,12 +150,26 @@ async function signInAsEditor(page, userId, email) {
   await page.locator("#authPassword").fill(password);
   await page.locator("#authSubmit").click();
 
-  await page.waitForFunction(expectedId => (
-    typeof currentUser !== "undefined"
-    && currentUser?.id === expectedId
-    && editorAuthorized === true
-    && cloudReady === true
-  ), userId, { timeout: 30000 });
+  try {
+    await page.waitForFunction(expectedId => (
+      typeof currentUser !== "undefined"
+      && currentUser?.id === expectedId
+      && editorAuthorized === true
+      && cloudReady === true
+    ), userId, { timeout: 30000 });
+  } catch (error) {
+    const diagnostic = await page.evaluate(() => ({
+      currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
+      editorAuthorized: typeof editorAuthorized !== "undefined" ? editorAuthorized : null,
+      isAdmin: typeof isAdmin !== "undefined" ? isAdmin : null,
+      cloudReady: typeof cloudReady !== "undefined" ? cloudReady : null,
+      accessStatus: typeof mapAccessStatus !== "undefined" ? mapAccessStatus : null,
+      role: typeof currentRole !== "undefined" ? currentRole : null,
+      authNotice: document.getElementById("authNotice")?.textContent || "",
+      syncStatus: document.getElementById("syncStatus")?.textContent || ""
+    }));
+    throw new Error(`Atlas browser sign-in did not establish editor access: ${JSON.stringify(diagnostic)}; ${error.message}`);
+  }
 
   await page.locator("#adminToggle").click();
   await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
