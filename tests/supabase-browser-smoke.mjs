@@ -412,8 +412,8 @@ try {
     ownerPage.evaluate(() => readMapOperationQueue().length === 0)
   );
 
-  // Registered users may suggest a loot item for an existing point.
-  // The suggestion must remain a proposal until the owner explicitly approves it.
+  // Loot edits are part of the existing point-correction proposal.
+  // There must not be a separate "suggest resource" action or proposal kind.
   await contributorPage.evaluate(() => {
     const point = rawPoints.find(item => item.id === "ci-point");
     if (!point) throw new Error("Contributor browser has not loaded the target point");
@@ -423,38 +423,44 @@ try {
         nickname: currentProfile?.nickname || null, cloudReady
       })}`);
     }
-    openProposalForm("loot", { point });
+    const popup = getPointPopupHtml(point);
+    if (popup.includes('data-point-proposal="loot"') || popup.includes("Предложить ресурс")) {
+      throw new Error("A separate loot proposal button is still present");
+    }
+    openProposalForm("edit", { point });
   });
-  await contributorPage.locator("#proposalName").waitFor({ state: "visible", timeout: 10000 });
-  await contributorPage.locator("#proposalName").fill("Browser suggested ore");
+  await contributorPage.locator("#proposalLootInput").waitFor({ state: "visible", timeout: 10000 });
+  await contributorPage.locator("#proposalLootInput").fill("Browser suggested ore");
+  await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
-  const lootProposal = await waitFor("the registered user's loot proposal to be stored", async () => {
+  const editProposal = await waitFor("the registered user's point correction with its proposed loot list to be stored", async () => {
     const { data, error } = await admin.from("map_proposals")
-      .select("id,kind,point_id,name,status")
-      .eq("kind", "loot")
+      .select("id,kind,point_id,name,status,loot_items")
+      .eq("kind", "edit")
       .eq("point_id", "ci-point")
-      .eq("name", "Browser suggested ore")
       .eq("status", "pending")
+      .contains("loot_items", ["Browser suggested ore"])
       .limit(1);
     assert.ifError(error);
     return data?.[0] || null;
   }, 15000);
-  assert.equal(lootProposal.status, "pending");
-  assert.ok(!(await readMapState()).payload.points[0].loot?.includes("Browser suggested ore"),
-    "A loot proposal must not modify the public map before owner approval");
+  assert.equal(editProposal.status, "pending");
+  assert.ok(editProposal.loot_items.includes("Browser suggested ore"));
+  assert.ok(!(await readMapState()).payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
+    "A correction proposal must not modify the public map before owner approval");
 
   await ownerPage.evaluate(() => renderProposalModal("inbox"));
-  const approveLoot = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${lootProposal.id}"]`);
-  await approveLoot.waitFor({ state: "visible", timeout: 10000 });
+  const approveEdit = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${editProposal.id}"]`);
+  await approveEdit.waitFor({ state: "visible", timeout: 10000 });
   ownerPage.once("dialog", dialog => dialog.accept());
-  await approveLoot.click();
-  const lootApprovedState = await waitFor("owner approval to add the proposed loot item to the point", async () => {
+  await approveEdit.click();
+  const lootApprovedState = await waitFor("owner approval to apply the loot list from the point correction", async () => {
     const state = await readMapState();
     return state.payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore")
       ? state
       : null;
   }, 20000);
-  assert.ok(lootApprovedState.payload.points[0].loot.includes("Browser suggested ore"));
+  assert.ok(lootApprovedState.payload.points.find(item => item.id === "ci-point").loot.includes("Browser suggested ore"));
   await contributorPage.waitForFunction(() =>
     rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
   null, { timeout: 15000 });
