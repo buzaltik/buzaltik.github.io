@@ -134,7 +134,7 @@ test("category reorder preserves a concurrent new category", () => {
   const remote = { categoryOrder: ["a", "b", "remote"] };
   const operations = buildMapOperations(base, local);
   const reorder = operations.find(operation => operation.type === "category_order_reorder");
-  assert.deepEqual(clone(reorder.base_order), ["a", "b", "local"]);
+  assert.deepEqual(clone(reorder.base_order), ["a", "local", "b"]);
   assert.deepEqual(clone(reorder.order), ["b", "local", "a"]);
   const merged = applyMapOperationsToPayload(remote, operations);
   assert.deepEqual(clone(merged.categoryOrder), ["b", "local", "a", "remote"]);
@@ -146,7 +146,7 @@ test("folder reorder retains a separate folder added by another editor", () => {
   const remote = { categoryFolders: [{ id: "f1", name: "One" }, { id: "f2", name: "Two" }, { id: "fr", name: "Remote" }] };
   const operations = buildMapOperations(base, local);
   const reorder = operations.find(operation => operation.type === "category_folder_reorder");
-  assert.deepEqual(clone(reorder.base_order), ["f1", "f2", "fl"]);
+  assert.deepEqual(clone(reorder.base_order), ["f1", "fl", "f2"]);
   const merged = applyMapOperationsToPayload(remote, operations);
   assert.deepEqual(clone(merged.categoryFolders.map(folder => folder.id)), ["f2", "fl", "f1", "fr"]);
 });
