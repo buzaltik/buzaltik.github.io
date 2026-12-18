@@ -11,8 +11,8 @@ assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/
 
 let sequence = 0;
 const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
-vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations };`, sandbox);
-const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations } = sandbox.mapSyncTestApi;
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges } = sandbox.mapSyncTestApi;
 const clone = value => JSON.parse(JSON.stringify(value));
 
 test("different fields of the same point combine without overwriting", () => {
@@ -163,4 +163,30 @@ test("keeping a local point edit restores the full point if the other editor del
   assert.equal(rebased[0].type, "point_add");
   const merged = applyMapOperationsToPayload(remote, rebased);
   assert.deepEqual(clone(merged.points[0]), { id: "p1", name: "My edit", desc: "Description", category: "medical", x: 10, y: 20 });
+});
+
+test("startup recovery captures offline edits without duplicating already queued changes", () => {
+  const base = { points: [{ id: "p1", name: "Base", desc: "Old" }] };
+  const pending = [{
+    operation_id: "queued-name",
+    type: "point_patch",
+    point_id: "p1",
+    base_point: { id: "p1", name: "Base", desc: "Old" },
+    base: { name: "Base" },
+    base_present: ["name"],
+    changes: { name: "Queued name" },
+    remove: []
+  }];
+  const local = { points: [{ id: "p1", name: "Queued name", desc: "Offline description" }] };
+  const recovered = collectUnqueuedLocalChanges(base, pending, local);
+  assert.equal(recovered.length, 2);
+  assert.equal(recovered[0].operation_id, "queued-name");
+  assert.equal(recovered[1].type, "point_patch");
+  assert.deepEqual(clone(recovered[1].changes), { desc: "Offline description" });
+});
+
+test("startup recovery does not invent local edits when local state matches the acknowledged base", () => {
+  const base = { points: [{ id: "p1", name: "Base" }] };
+  const recovered = collectUnqueuedLocalChanges(base, [], clone(base));
+  assert.equal(recovered.length, 0);
 });
