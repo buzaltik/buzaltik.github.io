@@ -2737,6 +2737,7 @@ map.on("zoomend resize", scheduleMarkerRender);
 map.on("moveend", scheduleMarkerRender);
 
 async function init() {
+  loadPersonalMarkers();
   await initializeAuth();
   await loadRemoteCategoryConfig();
   let pendingCategoryConfig = null;
