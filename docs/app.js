@@ -480,6 +480,7 @@ let cloudReady = false;
 let cloudSaveTimer = null;
 let mapRevision = 0;
 let cloudSyncedPayload = null;
+let realtimeMapSyncSequence = 0;
 const STORAGE_MAP_OP_QUEUE = "buzmap_pending_operations_v1";
 const STORAGE_CONFLICT_DRAFT = "buzmap_conflict_draft_v1";
 let cloudSaveInFlight = false;
@@ -1524,8 +1525,10 @@ function buildMapOperations(base, next) {
   const baseFolderOrder = (base.categoryFolders || []).map(folder => folder.id);
   const nextFolderOrder = (next.categoryFolders || []).map(folder => folder.id);
   const commonFolders = new Set(baseFolderOrder.filter(id => nextFolderOrder.includes(id)));
-  if (baseFolderOrder.filter(id => commonFolders.has(id)).join("|") !== nextFolderOrder.filter(id => commonFolders.has(id)).join("|")) {
-    operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_reorder", base_order: baseFolderOrder, order: nextFolderOrder });
+  const baseCommonFolderOrder = baseFolderOrder.filter(id => commonFolders.has(id));
+  const nextCommonFolderOrder = nextFolderOrder.filter(id => commonFolders.has(id));
+  if (baseCommonFolderOrder.join("|") !== nextCommonFolderOrder.join("|")) {
+    operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_reorder", base_order: baseCommonFolderOrder, order: nextCommonFolderOrder });
   }
 
   const beforeLoot = new Set(base.lootCatalog || []), afterLoot = new Set(next.lootCatalog || []);
@@ -1536,12 +1539,14 @@ function buildMapOperations(base, next) {
   for (const categoryId of beforeOrder) if (!afterOrder.includes(categoryId)) operations.push({ operation_id: crypto.randomUUID(), type: "category_order_item", action: "remove", category_id: categoryId });
   for (const [position, categoryId] of afterOrder.entries()) if (!beforeOrder.includes(categoryId)) operations.push({ operation_id: crypto.randomUUID(), type: "category_order_item", action: "add", category_id: categoryId, position });
   const commonCategories = new Set(beforeOrder.filter(id => afterOrder.includes(id)));
-  if (beforeOrder.filter(id => commonCategories.has(id)).join("|") !== afterOrder.filter(id => commonCategories.has(id)).join("|")) {
-    operations.push({ operation_id: crypto.randomUUID(), type: "category_order_reorder", base_order: beforeOrder, order: afterOrder });
+  const baseCommonCategoryOrder = beforeOrder.filter(id => commonCategories.has(id));
+  const nextCommonCategoryOrder = afterOrder.filter(id => commonCategories.has(id));
+  if (baseCommonCategoryOrder.join("|") !== nextCommonCategoryOrder.join("|")) {
+    operations.push({ operation_id: crypto.randomUUID(), type: "category_order_reorder", base_order: baseCommonCategoryOrder, order: nextCommonCategoryOrder });
   }
 
   const beforeLog = new Map((base.changeLog || []).map(entry => [entry.id, entry]));
-  for (const entry of next.changeLog || []) if (entry?.id && !beforeLog.has(entry.id)) {
+  for (const entry of [...(next.changeLog || [])].reverse()) if (entry?.id && !beforeLog.has(entry.id)) {
     operations.push({ operation_id: crypto.randomUUID(), type: "change_log_add", entry });
   }
 
@@ -1643,7 +1648,6 @@ async function fetchCloudMapState() {
   supabaseSetupError = false;
   mapRevision = Number(data?.revision) || 0;
   const payload = data?.payload && typeof data.payload === "object" ? data.payload : null;
-  if (payload && readMapOperationQueue().length === 0) cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
   return payload;
 }
 
@@ -1666,16 +1670,21 @@ function receiveRealtimeChangeLog(payload) {
 
 async function receiveRealtimeMapState() {
   if (!mapApproved || !cloudReady) return;
+  const syncSequence = ++realtimeMapSyncSequence;
+  // Capture the last acknowledged base before fetching. fetchCloudMapState must
+  // never advance this base implicitly: doing so would turn a real concurrent
+  // same-field edit into a fresh, apparently conflict-free patch.
+  const previousBase = cloudSyncedPayload ? JSON.parse(JSON.stringify(cloudSyncedPayload)) : null;
+  const localPayload = currentMapPayload();
   const payload = await fetchCloudMapState();
-  if (!payload) return;
+  if (!payload || syncSequence !== realtimeMapSyncSequence) return;
 
   // Preserve the editor's working copy and pending queue while advancing the
   // shared base to the newest server snapshot. Local operations are replayed
   // over that snapshot; true same-field conflicts remain in the queue and are
   // rejected by the server's base-value checks rather than silently overwritten.
-  const localPayload = currentMapPayload();
-  const previousBase = cloudSyncedPayload ? JSON.parse(JSON.stringify(cloudSyncedPayload)) : null;
   let pending = await hydrateMapOperationQueue();
+  if (syncSequence !== realtimeMapSyncSequence) return;
   if (previousBase) {
     const projected = applyMapOperationsToPayload(previousBase, pending);
     const unsaved = buildMapOperations(projected, localPayload);
@@ -1694,6 +1703,7 @@ async function receiveRealtimeMapState() {
   cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
   const rebased = applyMapOperationsToPayload(payload, pending);
   await hydrateCloudAssets(rebased);
+  if (syncSequence !== realtimeMapSyncSequence) return;
 
   // The user may continue editing while network/assets are loading. Capture
   // those edits too, instead of replacing them with an older async snapshot.
@@ -1841,6 +1851,7 @@ async function loadApprovedMapState() {
   try {
     const payload = await fetchCloudMapState();
     if (payload) {
+      if (readMapOperationQueue().length === 0) cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
       const pendingConfig = readPendingCategoryConfig();
       const needsLegacyRecovery = !pendingConfig && localStorage.getItem(STORAGE_LOCAL_CATEGORY_RECOVERY) !== "1";
       const legacyLocalConfig = needsLegacyRecovery ? captureLegacyLocalCategoryConfig() : null;
