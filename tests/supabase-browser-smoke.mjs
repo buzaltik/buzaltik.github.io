@@ -196,6 +196,7 @@ async function signInAsRegisteredUser(page, userId, email) {
     && mapApproved === true
     && editorAuthorized === false
     && cloudReady === true
+    && Boolean(currentProfile?.nickname)
   ), userId, { timeout: 30000 });
 }
 
@@ -415,8 +416,16 @@ try {
   // The suggestion must remain a proposal until the owner explicitly approves it.
   await contributorPage.evaluate(() => {
     const point = rawPoints.find(item => item.id === "ci-point");
+    if (!point) throw new Error("Contributor browser has not loaded the target point");
+    if (!currentUser || !mapApproved || editorAuthorized || !currentProfile?.nickname) {
+      throw new Error(`Contributor proposal permissions are not ready: ${JSON.stringify({
+        user: Boolean(currentUser), mapApproved, editorAuthorized,
+        nickname: currentProfile?.nickname || null, cloudReady
+      })}`);
+    }
     openProposalForm("loot", { point });
   });
+  await contributorPage.locator("#proposalName").waitFor({ state: "visible", timeout: 10000 });
   await contributorPage.locator("#proposalName").fill("Browser suggested ore");
   await contributorPage.locator("#proposalSubmitBtn").click();
   const lootProposal = await waitFor("the registered user's loot proposal to be stored", async () => {
