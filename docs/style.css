@@ -697,3 +697,31 @@ input::placeholder,textarea::placeholder{color:#806e65!important}
 .authGate__benefits li::marker{color:#ff8750!important}
 .registrationBell__count{background:#e85a2c!important;border-color:#171211!important}
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline-color:#ff9a54!important}
+
+/* Wordmark lockup: let the compass sit freely beside the title */
+.topbarIdentity{gap:10px}
+.brandMark{
+  width:48px!important;height:48px!important;flex:0 0 48px!important;
+  display:flex!important;align-items:center!important;justify-content:center!important;
+  padding:0!important;overflow:visible!important;
+  border:0!important;border-radius:0!important;
+  background:transparent!important;box-shadow:none!important;
+}
+.brandLogo{
+  display:block;width:52px!important;height:52px!important;max-width:none;
+  object-fit:cover;object-position:center;
+  border:0!important;border-radius:50%!important;
+  clip-path:circle(47% at 50% 50%);
+  mix-blend-mode:screen;
+  filter:drop-shadow(0 0 5px rgba(240,75,36,.38)) drop-shadow(0 0 12px rgba(190,55,20,.18));
+  transform:scale(1.08);
+}
+.brandText{display:flex;align-items:center;min-height:48px}
+.brandTitle{font-size:19px;letter-spacing:-.035em;text-shadow:0 1px 14px rgba(255,111,55,.12)}
+@media(max-width:600px){
+ .topbarIdentity{gap:7px}
+ .brandMark{width:39px!important;height:39px!important;flex-basis:39px!important}
+ .brandLogo{width:45px!important;height:45px!important}
+ .brandText{min-height:39px}
+ .brandTitle{font-size:15px}
+}
