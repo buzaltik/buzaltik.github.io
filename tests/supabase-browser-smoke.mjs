@@ -119,7 +119,7 @@ async function waitFor(description, check, timeoutMs = 15000) {
   throw new Error(`Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`);
 }
 
-async function signInAsEditor(page, userId, email) {
+async function signInAsEditor(page, userId, email, expectAdmin = false) {
   await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
   await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
   await page.waitForFunction(() => typeof openAuthModal === "function", null, { timeout: 20000 });
@@ -171,8 +171,12 @@ async function signInAsEditor(page, userId, email) {
     throw new Error(`Atlas browser sign-in did not establish editor access: ${JSON.stringify(diagnostic)}; ${error.message}`);
   }
 
-  await page.locator("#adminToggle").click();
-  await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+  if (expectAdmin) {
+    await page.locator("#adminToggle").click();
+    await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+  } else {
+    await page.waitForFunction(() => editorAuthorized === true && isAdmin === false, null, { timeout: 10000 });
+  }
 }
 
 async function editMapField(page, field, value) {
@@ -281,8 +285,8 @@ try {
   editorPage.on("pageerror", error => pageErrors.push(`editor: ${error.message}`));
 
   await Promise.all([
-    signInAsEditor(ownerPage, ownerId, ownerEmail),
-    signInAsEditor(editorPage, editorId, editorEmail)
+    signInAsEditor(ownerPage, ownerId, ownerEmail, true),
+    signInAsEditor(editorPage, editorId, editorEmail, false)
   ]);
 
   await Promise.all([
