@@ -205,7 +205,12 @@ jobs:
       - name: Test two real Auth users, granular writes, conflict handling, Storage and Realtime
         run: |
           node tests/supabase-local-smoke.mjs || {
-            echo "Local Supabase smoke test failed; collecting filtered service diagnostics."
+            echo "Local Supabase smoke test failed; collecting database and Realtime diagnostics."
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT pubname, pubinsert, pubupdate, pubdelete, pubtruncate FROM pg_publication ORDER BY pubname;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT c.relname, c.relreplident FROM pg_class c WHERE c.oid = 'public.map_state'::regclass;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT slot_name, slot_type, plugin, active, restart_lsn, confirmed_flush_lsn FROM pg_replication_slots ORDER BY slot_name;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT application_name, state, sent_lsn, write_lsn, flush_lsn, replay_lsn FROM pg_stat_replication;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS active_realtime_postgres_subscriptions FROM realtime.subscription;" || true
             docker ps -a --format '{{.Names}}' | grep -E 'realtime|db_' | while read -r container; do
               echo "===== $container ====="
               docker logs --tail 350 "$container" 2>&1 | grep -Ei 'error|warn|replication|publication|slot|postgres|tenant|subscribe|change' | tail -n 120 || true
