@@ -181,7 +181,7 @@ async function signInAsEditor(page, userId, email, expectAdmin = false) {
     await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
   } else {
     try {
-      await page.waitForFunction(() => editorAuthorized === true && isAdmin === true && currentRole === "editor", null, { timeout: 10000 });
+      await page.waitForFunction(() => editorAuthorized === true && isAdmin === false && currentRole === "editor", null, { timeout: 10000 });
     } catch (error) {
       const diagnostic = await page.evaluate(() => ({
         currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
