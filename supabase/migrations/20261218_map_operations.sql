@@ -234,6 +234,13 @@ begin
           from jsonb_array_elements(current_folders) with ordinality as x(p, ord)
           where p->>'id' <> folder_id;
         current_payload := jsonb_set(current_payload, '{categoryFolders}', current_folders, true);
+        current_assignments := coalesce(current_payload->'categoryFolderAssignments', '{}'::jsonb);
+        for category_id in
+          select key from jsonb_each_text(current_assignments) where value = folder_id
+        loop
+          current_assignments := current_assignments - category_id;
+        end loop;
+        current_payload := jsonb_set(current_payload, '{categoryFolderAssignments}', current_assignments, true);
       end if;
 
     elsif op_type = 'category_folder_reorder' then
