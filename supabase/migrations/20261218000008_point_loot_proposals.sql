@@ -120,7 +120,21 @@ begin
     else
       select count(*)::integer,
              coalesce(jsonb_agg(
-               case when entry.value->>'id' = proposal_point_id then proposed_point else entry.value end
+               case
+                 when entry.value->>'id' = proposal_point_id and proposal_kind = 'loot' then
+                   case
+                     when coalesce(entry.value->'loot', '[]'::jsonb) @> jsonb_build_array(proposal_name)
+                       then entry.value
+                     else jsonb_set(
+                       entry.value,
+                       '{loot}',
+                       coalesce(entry.value->'loot', '[]'::jsonb) || jsonb_build_array(proposal_name),
+                       true
+                     )
+                   end
+                 when entry.value->>'id' = proposal_point_id then proposed_point
+                 else entry.value
+               end
                order by entry.ordinality
              ), '[]'::jsonb)
         into point_match_count, changed_points
