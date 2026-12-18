@@ -54,10 +54,16 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           from pglast import parse_sql, parse_plpgsql
-          sql = Path("supabase/migrations/20261218_map_operations.sql").read_text()
-          parse_sql(sql)
-          parse_plpgsql(sql)
-          print("SQL and PL/pgSQL grammar checks passed")
+          paths = [
+              "supabase/migrations/20261215_initial_schema.sql",
+              "supabase/migrations/20261218_map_state_revision.sql",
+              "supabase/migrations/20261218_map_operations.sql",
+          ]
+          for path in paths:
+              sql = Path(path).read_text()
+              parse_sql(sql)
+              parse_plpgsql(sql)
+              print(f"SQL and PL/pgSQL grammar passed: {path}")
           PY
       - name: Check migration invariants
         run: |
@@ -75,6 +81,17 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: |
+          # Verify the real baseline-to-sync migration chain in a fresh database.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE baseline_migration_test;"
+          BASELINE_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/baseline_migration_test
+          psql "$BASELINE_DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f tests/map-sync-baseline-bootstrap.sql \
+            -f supabase/migrations/20261215_initial_schema.sql \
+            -f supabase/migrations/20261218_map_state_revision.sql \
+            -f supabase/migrations/20261218_map_operations.sql \
+            -f tests/map-sync-baseline-integration.sql
+
+          # Run focused operation and concurrency tests in a separate clean database.
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
             -f tests/map-sync-bootstrap.sql \
             -f supabase/migrations/20261218_map_operations.sql \
