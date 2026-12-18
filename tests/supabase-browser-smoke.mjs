@@ -645,6 +645,24 @@ try {
   await ownerPage.locator(".accessList").waitFor({ state: "visible", timeout: 10000 });
   assert.match(await ownerPage.locator(".accessList").innerText(), new RegExp(updatedContributorNickname));
 
+  // An editor can force-update a registered user's nickname from the account list.
+  await editorPage.evaluate(() => openAccountModal());
+  await editorPage.locator("#registeredAccountsBtn").click();
+  const forceNicknameButton = editorPage.locator(`[data-force-nickname="${contributorEmail}"]`);
+  await forceNicknameButton.waitFor({ state: "visible", timeout: 10000 });
+  const forcedNickname = `Forced${runId.slice(0, 8)}`;
+  editorPage.once("dialog", dialog => dialog.accept(forcedNickname));
+  await forceNicknameButton.click();
+  await editorPage.waitForFunction(async ({ email, nickname }) => {
+    const { data, error } = await supabaseClient.rpc("list_registered_map_users");
+    if (error) return false;
+    return data.find(user => user.email === email)?.nickname === nickname;
+  }, { email: contributorEmail, nickname: forcedNickname }, { timeout: 15000 });
+  const forcedProfile = await admin.from("map_profiles").select("nickname").eq("user_id", contributorId).single();
+  assert.ifError(forcedProfile.error);
+  assert.equal(forcedProfile.data.nickname, forcedNickname);
+
+
   const refreshResult = await ownerPage.evaluate(async () => {
     const activeUser = currentUser;
     await refreshCurrentUser(activeUser, false);
