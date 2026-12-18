@@ -201,3 +201,15 @@ test("the map background remains a narrow scalar patch", () => {
   const merged = applyMapOperationsToPayload(base, operations);
   assert.equal(merged.mapBackground, "mapBackground");
 });
+
+test("map background distinguishes an absent key from an explicit JSON null", () => {
+  const base = { points: [], categoryMeta: {} };
+  const next = { points: [], categoryMeta: {}, mapBackground: null };
+  const [operation] = buildMapOperations(base, next);
+  assert.equal(operation.type, "payload_patch");
+  assert.deepEqual(clone(operation.base_present), []);
+  assert.deepEqual(clone(operation.remove), []);
+  const merged = applyMapOperationsToPayload(base, [operation]);
+  assert.equal(Object.hasOwn(merged, "mapBackground"), true);
+  assert.equal(merged.mapBackground, null);
+});
