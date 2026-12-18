@@ -872,3 +872,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   object-fit:contain!important;
 }
 
+
+.lootInventoryList{display:grid;gap:8px;max-height:58vh;overflow:auto;padding-right:3px}
+.lootInventoryRow{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;padding:11px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+.lootInventoryRow__main{display:grid;gap:5px;min-width:0}
+.lootInventoryRow__main strong{font-size:12px;overflow-wrap:anywhere}
+.lootInventoryRow__main small{font-size:10px;color:var(--muted);line-height:1.4}
+.lootInventoryRow__main .field{padding:8px 10px}
+.lootInventoryRow__actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.lootInventoryRow__actions .field,.lootInventoryRow__actions .btn{min-width:0;padding:7px 8px;font-size:10px}
+@media(min-width:700px){.lootInventoryRow{grid-template-columns:minmax(0,1fr) minmax(280px,1.1fr);align-items:center}.lootInventoryRow__actions{grid-template-columns:minmax(0,1fr) auto}}
