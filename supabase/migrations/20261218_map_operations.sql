@@ -118,7 +118,7 @@ begin
     elsif op_type = 'point_delete' then
       point_id := op->>'point_id';
       current_points := coalesce(current_payload->'points', '[]'::jsonb);
-      select p into point_value from jsonb_array_elements(current_points) p where p->>'id' = point_id;
+      select x.value into point_value from jsonb_array_elements(current_points) as x(value) where x.value->>'id' = point_id;
       if point_value is not null then
         if jsonb_typeof(op->'base_point') <> 'object' or point_value is distinct from op->'base_point' then
           raise exception 'MAP_DELETE_CONFLICT:%', point_id using errcode = '40001';
@@ -174,6 +174,7 @@ begin
       current_value := current_assignments->category_id;
       base_present := coalesce((op->>'base_present')::boolean, false);
       action_name := op->>'action';
+      if action_name not in ('set', 'remove') then raise exception 'Неизвестное действие назначения папки'; end if;
       desired_present := action_name = 'set';
       if (current_assignments ? category_id) = desired_present
          and (not desired_present or current_value is not distinct from op->'folder_id') then
@@ -220,7 +221,7 @@ begin
     elsif op_type = 'category_folder_delete' then
       folder_id := op->>'folder_id';
       current_folders := coalesce(current_payload->'categoryFolders', '[]'::jsonb);
-      select p into current_entry from jsonb_array_elements(current_folders) p where p->>'id' = folder_id;
+      select x.value into current_entry from jsonb_array_elements(current_folders) as x(value) where x.value->>'id' = folder_id;
       if current_entry is not null then
         if current_entry is distinct from op->'base_folder' then
           raise exception 'MAP_FOLDER_DELETE_CONFLICT:%', folder_id using errcode = '40001';
@@ -306,7 +307,7 @@ begin
       else
         select coalesce(jsonb_agg(to_jsonb(value) order by rank), '[]'::jsonb) into current_order
           from (
-            select value #>> '{}' as value, array_position(desired_order_ids, value #>> '{}') as rank
+            select x.item #>> '{}' as value, array_position(desired_order_ids, x.item #>> '{}') as rank
               from jsonb_array_elements(current_order) as x(item)
              where x.item #>> '{}' = any(desired_order_ids)
             union all
