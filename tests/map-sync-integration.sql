@@ -134,6 +134,21 @@ BEGIN
   IF EXISTS (SELECT 1 FROM public.map_state, jsonb_array_elements(payload->'points') AS x(value) WHERE id='main' AND value->>'id'='p1') THEN
     RAISE EXCEPTION 'point was not deleted';
   END IF;
-END $$;
+  BEGIN
+    PERFORM public.apply_map_operations(jsonb_build_array(jsonb_build_object(
+      'operation_id','50000000-0000-4000-8000-000000000001',
+      'type','point_patch',
+      'point_id','p1',
+      'base_point',jsonb_build_object('id','p1','name','My local point edit'),
+      'base',jsonb_build_object('name','My local point edit'),
+      'base_present',jsonb_build_array('name'),
+      'changes',jsonb_build_object('name','Edit after remote delete'),
+      'remove','[]'::jsonb
+    )));
+    RAISE EXCEPTION 'expected point missing conflict was not raised';
+  EXCEPTION WHEN SQLSTATE '40001' THEN
+    NULL;
+  END;
+END $;
 
 SELECT 'map sync PostgreSQL integration tests passed' AS result;
