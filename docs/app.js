@@ -1435,58 +1435,146 @@ function openMapSyncDb() {
   });
   return mapSyncDbPromise;
 }
+function normalizeMapOperationQueueRecord(value) {
+  if (Array.isArray(value)) return { format: "buzmap-operation-queue-v1", version: 0, queue: value, legacy: true };
+  if (!value || value.format !== "buzmap-operation-queue-v1" || !Array.isArray(value.queue)) return null;
+  return {
+    format: "buzmap-operation-queue-v1",
+    version: Math.max(0, Number(value.version) || 0),
+    queue: value.queue,
+    legacy: false
+  };
+}
+function selectMapOperationQueueRecord(localValue, indexedValue) {
+  const localRecord = normalizeMapOperationQueueRecord(localValue);
+  const indexedRecord = normalizeMapOperationQueueRecord(indexedValue);
+  if (!localRecord) return indexedRecord;
+  if (!indexedRecord) return localRecord;
+  if (localRecord.version !== indexedRecord.version) {
+    return localRecord.version > indexedRecord.version ? localRecord : indexedRecord;
+  }
+  if (localRecord.version > 0) {
+    // IndexedDB is the coordinated primary store. Equal-version disagreement
+    // can only arise from simultaneous writers; prefer its serialized record.
+    return indexedRecord;
+  }
+  // Merge only legacy unversioned queues from pre-migration clients.
+  const merged = new Map([...localRecord.queue, ...indexedRecord.queue].map(operation => [operation.operation_id, operation]));
+  return { format: "buzmap-operation-queue-v1", version: 0, queue: [...merged.values()], legacy: true };
+}
+function readLocalMapOperationQueueRecord(localKey = mapOperationQueueStorageKey()) {
+  try {
+    return normalizeMapOperationQueueRecord(JSON.parse(localStorage.getItem(localKey) || "null"));
+  } catch {
+    return null;
+  }
+}
 function readMapOperationQueue() {
-  try { const value = JSON.parse(localStorage.getItem(mapOperationQueueStorageKey()) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
+  return readLocalMapOperationQueueRecord()?.queue || [];
+}
+async function readIndexedDbMapOperationQueueRecord(db, dbKey) {
+  return await new Promise((resolve, reject) => {
+    const tx = db.transaction("state", "readonly");
+    const request = tx.objectStore("state").get(dbKey);
+    request.onsuccess = () => resolve(normalizeMapOperationQueueRecord(request.result));
+    request.onerror = () => reject(request.error || new Error("Не удалось прочитать очередь из IndexedDB"));
+  });
+}
+async function writeMapOperationQueueRecordToDb(db, dbKey, record) {
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("state", "readwrite");
+    tx.objectStore("state").put(record, dbKey);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error || new Error("Не удалось записать очередь в IndexedDB"));
+    tx.onabort = () => reject(tx.error || new Error("Запись очереди в IndexedDB отменена"));
+  });
 }
 async function writeMapOperationQueue(queue) {
   const localKey = mapOperationQueueStorageKey();
   const dbKey = mapOperationQueueDbKey();
-  // Both stores are attempted independently: a quota error in localStorage
-  // must not prevent the IndexedDB write from preserving the pending edits.
-  let localSaved = false;
+  const localRecord = readLocalMapOperationQueueRecord(localKey);
+  let record = null;
   let indexedSaved = false;
-  try {
-    localStorage.setItem(localKey, JSON.stringify(queue));
-    localSaved = true;
-  } catch (error) {
-    console.warn("Не удалось обновить резервную очередь в localStorage:", error);
-  }
+  let localSaved = false;
+
+  // IndexedDB read/write transaction serializes version allocation across tabs.
   try {
     const db = await openMapSyncDb();
-    await new Promise((resolve, reject) => {
+    record = await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readwrite");
-      tx.objectStore("state").put(queue, dbKey);
-      tx.oncomplete = resolve;
-      tx.onerror = () => reject(tx.error || new Error("Не удалось записать очередь в IndexedDB"));
-      tx.onabort = () => reject(tx.error || new Error("Запись очереди в IndexedDB отменена"));
+      const store = tx.objectStore("state");
+      const request = store.get(dbKey);
+      let nextRecord = null;
+      request.onsuccess = () => {
+        const indexedRecord = normalizeMapOperationQueueRecord(request.result);
+        const version = Math.max(localRecord?.version || 0, indexedRecord?.version || 0) + 1;
+        nextRecord = {
+          format: "buzmap-operation-queue-v1",
+          version,
+          queue,
+          updatedAt: new Date().toISOString()
+        };
+        store.put(nextRecord, dbKey);
+      };
+      request.onerror = () => reject(request.error || new Error("Не удалось прочитать текущую очередь"));
+      tx.oncomplete = () => resolve(nextRecord);
+      tx.onerror = () => reject(tx.error || new Error("Не удалось обновить очередь в IndexedDB"));
+      tx.onabort = () => reject(tx.error || new Error("Обновление очереди в IndexedDB отменено"));
     });
     indexedSaved = true;
   } catch (error) {
     console.warn("Не удалось записать очередь в IndexedDB:", error);
   }
-  if (!localSaved && !indexedSaved) throw new Error("Не удалось сохранить очередь изменений ни в IndexedDB, ни в localStorage.");
+
+  // If IndexedDB is unavailable, the local record's incremented version acts
+  // as a tombstone-aware fallback. A later stale IndexedDB copy has lower version.
+  if (!record) {
+    record = {
+      format: "buzmap-operation-queue-v1",
+      version: (localRecord?.version || 0) + 1,
+      queue,
+      updatedAt: new Date().toISOString()
+    };
+  }
+  try {
+    localStorage.setItem(localKey, JSON.stringify(record));
+    localSaved = true;
+  } catch (error) {
+    console.warn("Не удалось обновить резервную очередь в localStorage:", error);
+  }
+  if (!indexedSaved && !localSaved) {
+    throw new Error("Не удалось сохранить очередь изменений ни в IndexedDB, ни в localStorage.");
+  }
 }
 async function hydrateMapOperationQueue() {
   const localKey = mapOperationQueueStorageKey();
   const dbKey = mapOperationQueueDbKey();
-  const localQueue = readMapOperationQueue();
+  const localRecord = readLocalMapOperationQueueRecord(localKey);
+  let indexedRecord = null;
+  let db = null;
   try {
-    const db = await openMapSyncDb();
-    const stored = await new Promise((resolve, reject) => {
-      const tx = db.transaction("state", "readonly");
-      const request = tx.objectStore("state").get(dbKey);
-      request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
-      request.onerror = () => reject(request.error);
-    });
-    // Merge by operation id. Server-side idempotency makes a stale copy harmless:
-    // if one store missed an acknowledgement, its operations are safely replayed.
-    const merged = new Map([...localQueue, ...stored].map(operation => [operation.operation_id, operation]));
-    const queue = [...merged.values()];
-    try { localStorage.setItem(localKey, JSON.stringify(queue)); } catch {}
-    return queue;
-  } catch {
-    return localQueue;
+    db = await openMapSyncDb();
+    indexedRecord = await readIndexedDbMapOperationQueueRecord(db, dbKey);
+  } catch (error) {
+    console.warn("Не удалось прочитать очередь из IndexedDB:", error);
   }
+
+  const selected = selectMapOperationQueueRecord(localRecord, indexedRecord);
+  if (!selected) return [];
+
+  // Upgrade old array-only queues and synchronize the winning version to both
+  // stores. Empty queues are persisted records too, so older non-empty copies
+  // cannot be merged back after a successful clear.
+  const record = selected.legacy
+    ? { format: "buzmap-operation-queue-v1", version: Math.max(1, selected.version + 1), queue: selected.queue, updatedAt: new Date().toISOString() }
+    : selected;
+  try { localStorage.setItem(localKey, JSON.stringify(record)); } catch {}
+  if (db) {
+    try { await writeMapOperationQueueRecordToDb(db, dbKey, record); } catch (error) {
+      console.warn("Не удалось синхронизировать версию очереди в IndexedDB:", error);
+    }
+  }
+  return record.queue;
 }
 function applyMapOperationsToPayload(base, operations) {
   const payload = JSON.parse(JSON.stringify(base || {}));
