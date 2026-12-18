@@ -1439,8 +1439,10 @@ function applyMapOperationsToPayload(base, operations) {
       if (operation.action === "remove") payload.lootCatalog = payload.lootCatalog.filter(item => item !== operation.label);
       else if (!exists) payload.lootCatalog.push(operation.label);
     } else if (operation.type === "category_order_item") {
-      payload.categoryOrder = payload.categoryOrder.filter(id => id !== operation.category_id);
-      if (operation.action === "add") payload.categoryOrder.splice(Math.max(0, Math.min(operation.position ?? payload.categoryOrder.length, payload.categoryOrder.length)), 0, operation.category_id);
+      if (operation.action === "remove") payload.categoryOrder = payload.categoryOrder.filter(id => id !== operation.category_id);
+      else if (operation.action === "add" && !payload.categoryOrder.includes(operation.category_id)) {
+        payload.categoryOrder.splice(Math.max(0, Math.min(operation.position ?? payload.categoryOrder.length, payload.categoryOrder.length)), 0, operation.category_id);
+      }
     } else if (operation.type === "category_order_reorder") {
       const rank = new Map((operation.order || []).map((id, index) => [id, index]));
       const known = payload.categoryOrder.filter(id => rank.has(id)).sort((a, b) => rank.get(a) - rank.get(b));
@@ -1627,7 +1629,10 @@ async function saveCloudStateOnce() {
   } catch (error) {
     console.error("Не удалось сохранить изменения общей карты:", error);
     lastCloudSaveError = String(error && error.message || error || "Неизвестная ошибка");
-    if (["MAP_FIELD_CONFLICT", "MAP_SECTION_CONFLICT", "MAP_DELETE_CONFLICT", "MAP_POINT_ADD_CONFLICT"].some(code => lastCloudSaveError.includes(code))) {
+    if (["MAP_FIELD_CONFLICT", "MAP_SECTION_CONFLICT", "MAP_DELETE_CONFLICT", "MAP_POINT_ADD_CONFLICT",
+      "MAP_CATEGORY_FIELD_CONFLICT", "MAP_CATEGORY_DELETE_CONFLICT", "MAP_FOLDER_ASSIGNMENT_CONFLICT",
+      "MAP_FOLDER_CONFLICT", "MAP_FOLDER_ADD_CONFLICT", "MAP_FOLDER_DELETE_CONFLICT",
+      "MAP_FOLDER_ORDER_CONFLICT", "MAP_CATEGORY_ORDER_CONFLICT"].some(code => lastCloudSaveError.includes(code))) {
       localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({ operations: readMapOperationQueue(), payload: currentMapPayload(), savedAt: new Date().toISOString() }));
       lastCloudSaveError = "Конфликт одного поля. Изменения остались в локальной очереди.";
     }
