@@ -621,6 +621,7 @@ try {
     return data.guest_access_enabled === true;
   });
   await guestPage.bringToFront();
+  await guestPage.evaluate(() => refreshGuestAccessSetting());
   await guestPage.waitForFunction(() => document.getElementById("authGateGuest")?.hidden === false, null, { timeout: 10000 });
 
   // Registered account rows use the live profile nickname returned by the owner-only RPC. This run also validates the globally shared guest switch.
