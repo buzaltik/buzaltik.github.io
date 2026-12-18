@@ -149,6 +149,6 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '40001' THEN
     NULL;
   END;
-END $;
+END $$;
 
 SELECT 'map sync PostgreSQL integration tests passed' AS result;
