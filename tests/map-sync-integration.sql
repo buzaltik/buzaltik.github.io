@@ -151,4 +151,27 @@ BEGIN
   END;
 END $$;
 
+DO $
+DECLARE
+  result jsonb;
+  state jsonb;
+BEGIN
+  UPDATE public.map_state SET payload = payload - 'mapBackground' WHERE id='main';
+  result := public.apply_map_operations('[
+    {"operation_id":"70000000-0000-4000-8000-000000000001","type":"payload_patch","base":{},"base_present":[],"remove":[],"changes":{"mapBackground":null}}
+  ]'::jsonb);
+  SELECT payload INTO state FROM public.map_state WHERE id='main';
+  IF NOT (state ? 'mapBackground') OR state->'mapBackground' <> 'null'::jsonb THEN
+    RAISE EXCEPTION 'missing mapBackground was not created as explicit null: %', state;
+  END IF;
+
+  result := public.apply_map_operations('[
+    {"operation_id":"70000000-0000-4000-8000-000000000002","type":"payload_patch","base":{"mapBackground":null},"base_present":["mapBackground"],"remove":[],"changes":{"mapBackground":"mapBackground"}}
+  ]'::jsonb);
+  SELECT payload INTO state FROM public.map_state WHERE id='main';
+  IF state->>'mapBackground' <> 'mapBackground' THEN
+    RAISE EXCEPTION 'mapBackground patch from explicit null failed: %', state;
+  END IF;
+END $;
+
 SELECT 'map sync PostgreSQL integration tests passed' AS result;
