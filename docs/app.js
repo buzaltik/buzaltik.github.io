@@ -478,6 +478,8 @@ let guestContinuedThisSession = false;
 let isAdmin = false;
 let cloudReady = false;
 let cloudSaveTimer = null;
+let mapRevision = 0;
+const STORAGE_CONFLICT_DRAFT = "buzmap_conflict_draft_v1";
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
 const cloudSaveWaiters = [];
@@ -1161,7 +1163,7 @@ function finishGlobalSaveProgress(success) {
   panel.querySelector(".globalSaveProgress__message").textContent = success ? "Сохранение прошло успешно" : `Не удалось сохранить: ${lastCloudSaveError || "проверьте подключение"}`;
   panel.querySelector(".globalSaveProgress__percent").textContent = "100%";
   panel.querySelector(".globalSaveProgress__track span").style.width = "100%";
-  panel.querySelector(".globalSaveProgress__retry").hidden = !!success;
+  panel.querySelector(".globalSaveProgress__retry").hidden = !!success || lastCloudSaveError.includes("Карту уже изменил другой редактор");
   if (success) {
     globalSaveProgressHideTimer = setTimeout(() => {
       panel.classList.remove("globalSaveProgress--visible");
@@ -1380,17 +1382,30 @@ async function saveCloudStateOnce() {
     setSyncStatus("Сохраняю изменения общей карты…");
     const payload = currentMapPayload();
     const pendingConfigId = readPendingCategoryConfig()?.id || null;
-    const { error } = await supabaseClient.from("map_state").upsert({
-      id: "main",
-      payload,
-      updated_at: new Date().toISOString(),
-      updated_by: currentUser.id
-    }, { onConflict: "id" });
+    const { data: saveResult, error } = await supabaseClient.rpc("save_map_state_versioned", {
+      p_payload: payload,
+      p_expected_revision: mapRevision
+    });
     if (error) throw error;
+    if (!saveResult?.ok) {
+      if (saveResult?.conflict) {
+        localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({
+          payload, expectedRevision: mapRevision,
+          remoteRevision: Number(saveResult.revision) || 0,
+          savedAt: new Date().toISOString()
+        }));
+        const conflict = new Error("Карту уже изменил другой редактор. Ваши изменения сохранены локально и не затёрли чужие. Не обновляйте страницу; сначала нужно объединить изменения.");
+        conflict.code = "MAP_VERSION_CONFLICT";
+        throw conflict;
+      }
+      throw new Error(saveResult?.message || "Сервер отклонил сохранение карты");
+    }
+    mapRevision = Number(saveResult.revision) || mapRevision + 1;
     if (pendingConfigId && readPendingCategoryConfig()?.id === pendingConfigId) {
       localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     }
     lootCatalogNeedsPersist = false;
+    localStorage.removeItem(STORAGE_CONFLICT_DRAFT);
     setSyncStatus("Общая карта сохранена");
     return true;
   } catch (error) {
@@ -1404,13 +1419,14 @@ async function saveCloudStateOnce() {
 
 async function fetchCloudMapState() {
   if (!supabaseClient) return null;
-  const { data, error } = await supabaseClient.from("map_state").select("payload").eq("id", "main").maybeSingle();
+  const { data, error } = await supabaseClient.from("map_state").select("payload,revision").eq("id", "main").maybeSingle();
   if (error) {
     supabaseSetupError = !!currentUser;
     console.warn("Не удалось загрузить общую карту из Supabase:", error.message);
     return null;
   }
   supabaseSetupError = false;
+  mapRevision = Number(data?.revision) || 0;
   return data?.payload && typeof data.payload === "object" ? data.payload : null;
 }
 
