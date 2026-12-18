@@ -2565,7 +2565,6 @@ function scheduleMarkerRender() {
 function getPointPopupHtml(point) {
   const category = point.category || "building";
   const title = point.name || getCategoryTitle(category) || category;
-  const categoryTitle = getCategoryTitle(category) || category;
   const description = getPointDescription(point).split(/\r?\n/).map(esc).join("<br>");
   const loot = getPointLoot(point);
   const lootHtml = loot.length ? `<section class="pointCard__loot"><div class="pointCard__sectionTitle">ДОБЫВАЕТСЯ</div><div class="pointCard__chips">${loot.map(item => `<span class="pointCard__chip">${esc(item)}</span>`).join("")}</div></section>` : "";
@@ -2576,7 +2575,7 @@ function getPointPopupHtml(point) {
   const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
   return `
     <article class="pointCard">
-      <header class="pointCard__header"><div class="pointCard__eyebrow">${esc(categoryTitle)}</div><h3 class="pointCard__title">${esc(title)}</h3></header>
+      <header class="pointCard__header"><h3 class="pointCard__title">${esc(title)}</h3></header>
       ${descriptionImage ? `<img class="popupDescriptionImage pointCard__image" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
       ${description ? `<section class="pointCard__description">${description}</section>` : ""}
       ${lootHtml}
