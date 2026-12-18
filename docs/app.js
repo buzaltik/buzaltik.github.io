@@ -1376,8 +1376,16 @@ function readMapOperationQueue() {
   try { const value = JSON.parse(localStorage.getItem(STORAGE_MAP_OP_QUEUE) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
 }
 async function writeMapOperationQueue(queue) {
-  // localStorage остаётся синхронной аварийной копией, IndexedDB — долговременным хранилищем очереди.
-  localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue));
+  // Both stores are attempted independently: a quota error in localStorage
+  // must not prevent the IndexedDB write from preserving the pending edits.
+  let localSaved = false;
+  let indexedSaved = false;
+  try {
+    localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue));
+    localSaved = true;
+  } catch (error) {
+    console.warn("Не удалось обновить резервную очередь в localStorage:", error);
+  }
   try {
     const db = await openMapSyncDb();
     await new Promise((resolve, reject) => {
@@ -1387,11 +1395,14 @@ async function writeMapOperationQueue(queue) {
       tx.onerror = () => reject(tx.error || new Error("Не удалось записать очередь в IndexedDB"));
       tx.onabort = () => reject(tx.error || new Error("Запись очереди в IndexedDB отменена"));
     });
+    indexedSaved = true;
   } catch (error) {
-    console.warn("Очередь синхронизации сохранена в localStorage; IndexedDB недоступна:", error);
+    console.warn("Не удалось записать очередь в IndexedDB:", error);
   }
+  if (!localSaved && !indexedSaved) throw new Error("Не удалось сохранить очередь изменений ни в IndexedDB, ни в localStorage.");
 }
 async function hydrateMapOperationQueue() {
+  const localQueue = readMapOperationQueue();
   try {
     const db = await openMapSyncDb();
     const stored = await new Promise((resolve, reject) => {
@@ -1400,12 +1411,14 @@ async function hydrateMapOperationQueue() {
       request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
       request.onerror = () => reject(request.error);
     });
-    const merged = new Map([...stored, ...readMapOperationQueue()].map(operation => [operation.operation_id, operation]));
+    // Merge by operation id. Server-side idempotency makes a stale copy harmless:
+    // if one store missed an acknowledgement, its operations are safely replayed.
+    const merged = new Map([...localQueue, ...stored].map(operation => [operation.operation_id, operation]));
     const queue = [...merged.values()];
-    localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue));
+    try { localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue)); } catch {}
     return queue;
   } catch {
-    return readMapOperationQueue();
+    return localQueue;
   }
 }
 function applyMapOperationsToPayload(base, operations) {
