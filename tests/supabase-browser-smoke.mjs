@@ -179,7 +179,21 @@ async function signInAsEditor(page, userId, email, expectAdmin = false) {
     await page.locator("#adminToggle").click();
     await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
   } else {
-    await page.waitForFunction(() => editorAuthorized === true && isAdmin === false, null, { timeout: 10000 });
+    try {
+      await page.waitForFunction(() => editorAuthorized === true && isAdmin === false, null, { timeout: 10000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
+        editorAuthorized: typeof editorAuthorized !== "undefined" ? editorAuthorized : null,
+        isAdmin: typeof isAdmin !== "undefined" ? isAdmin : null,
+        currentRole: typeof currentRole !== "undefined" ? currentRole : null,
+        mapApproved: typeof mapApproved !== "undefined" ? mapApproved : null,
+        cloudReady: typeof cloudReady !== "undefined" ? cloudReady : null,
+        authNotice: document.getElementById("authNotice")?.textContent || "",
+        syncStatus: document.getElementById("syncStatus")?.textContent || ""
+      }));
+      throw new Error(`Atlas editor role state is unexpected: ${JSON.stringify(diagnostic)}; ${error.message}`);
+    }
   }
 }
 
