@@ -1818,9 +1818,18 @@ function buildMapOperations(base, next) {
     if (!previous) { operations.push({ operation_id: crypto.randomUUID(), type: "point_add", point }); continue; }
     const changes = {}, baseFields = {}, basePresent = [], remove = [];
     for (const key of pointFields) {
-      const beforeValue = previous[key] ?? (key === "name" || key === "desc" ? "" : key === "category" ? "building" : key === "loot" ? [] : key === "x" || key === "y" ? undefined : null);
-      const afterValue = point[key] ?? (key === "name" || key === "desc" ? "" : key === "category" ? "building" : key === "loot" ? [] : key === "x" || key === "y" ? undefined : null);
-      if (JSON.stringify(beforeValue) === JSON.stringify(afterValue)) continue;
+      const normalizeValue = value => {
+        if (key === "name" || key === "desc") return String(value ?? "");
+        if (key === "category") return !value || value === "other" ? "building" : String(value);
+        if (key === "descriptionImage" || key === "markerIcon") return value ?? null;
+        if (key === "x" || key === "y") return Number(value);
+        if (key === "loot") {
+          const entries = Array.isArray(value) ? value : String(value || "").split(/[,;\\n]+/);
+          return [...new Set(entries.map(item => String(item).trim()).filter(Boolean))].sort((left, right) => left.localeCompare(right, "ru"));
+        }
+        return value;
+      };
+      if (JSON.stringify(normalizeValue(previous[key])) === JSON.stringify(normalizeValue(point[key]))) continue;
       const hasNext = Object.prototype.hasOwnProperty.call(point, key);
       const hadBase = Object.prototype.hasOwnProperty.call(previous, key);
       changes[key] = hasNext ? point[key] : null;
