@@ -1215,6 +1215,7 @@ async function saveCloudState() {
     return new Promise(resolve => cloudSaveWaiters.push(resolve));
   }
   cloudSaveInFlight = true;
+  let saveResult = false;
   try {
     lastCloudSaveError = "";
     const hasPendingImages = dirtyAssetKeys.size > 0;
@@ -1241,6 +1242,7 @@ async function saveCloudState() {
     }
     lootCatalogNeedsPersist = false;
     setSyncStatus("Общая карта сохранена");
+    saveResult = true;
     return true;
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
@@ -1252,12 +1254,9 @@ async function saveCloudState() {
     cloudSaveInFlight = false;
     if (cloudSaveAgain) {
       cloudSaveAgain = false;
-      const queuedSave = saveCloudState();
-      queuedSave.then(result => {
-        for (const resolve of cloudSaveWaiters.splice(0)) resolve(result);
-      });
+      void saveCloudState();
     } else {
-      for (const resolve of cloudSaveWaiters.splice(0)) resolve(true);
+      for (const resolve of cloudSaveWaiters.splice(0)) resolve(saveResult);
     }
   }
 }
