@@ -1496,6 +1496,10 @@ function rebaseQueuedMapOperations(remotePayload, operations) {
   const rebased = [];
   for (const original of operations || []) {
     const operation = JSON.parse(JSON.stringify(original));
+    // Explicit conflict resolution is a new intent. Give it a new id so an
+    // earlier successful partial batch cannot cause the chosen override to be
+    // mistaken for an already-applied request by the idempotency ledger.
+    operation.operation_id = crypto.randomUUID();
     if (operation.type === "point_patch") {
       const point = (projected.points || []).find(item => item.id === operation.point_id);
       if (!point) continue;
