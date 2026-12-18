@@ -1623,6 +1623,19 @@ function rebaseQueuedMapOperations(remotePayload, operations) {
       operation.base_value = entry;
     } else if (operation.type === "folder_assignment") {
       const assignments = projected.categoryFolderAssignments || {};
+      if (operation.action === "set" && !(projected.categoryFolders || []).some(folder => folder.id === operation.folder_id)) {
+        const snapshot = operation.folder_snapshot;
+        if (!snapshot) continue;
+        const restoreFolder = {
+          operation_id: crypto.randomUUID(),
+          type: "category_folder_upsert",
+          folder: snapshot,
+          base_exists: false,
+          position: (projected.categoryFolders || []).length
+        };
+        rebased.push(restoreFolder);
+        projected = applyMapOperationsToPayload(projected, [restoreFolder]);
+      }
       operation.base_present = Object.prototype.hasOwnProperty.call(assignments, operation.category_id);
       operation.base_value = operation.base_present ? assignments[operation.category_id] : null;
       if (operation.action === "remove" && !operation.base_present) continue;
@@ -1726,16 +1739,6 @@ function buildMapOperations(base, next) {
       base_present: basePresent, remove, changes });
   }
 
-  const beforeAssignments = base.categoryFolderAssignments || {}, afterAssignments = next.categoryFolderAssignments || {};
-  for (const categoryId of new Set([...Object.keys(beforeAssignments), ...Object.keys(afterAssignments)])) {
-    const had = Object.prototype.hasOwnProperty.call(beforeAssignments, categoryId);
-    const has = Object.prototype.hasOwnProperty.call(afterAssignments, categoryId);
-    if (had === has && beforeAssignments[categoryId] === afterAssignments[categoryId]) continue;
-    operations.push({ operation_id: crypto.randomUUID(), type: "folder_assignment", category_id: categoryId,
-      base_present: had, base_value: had ? beforeAssignments[categoryId] : null,
-      action: has ? "set" : "remove", folder_id: has ? afterAssignments[categoryId] : null });
-  }
-
   const beforeFolders = new Map((base.categoryFolders || []).map(folder => [folder.id, folder]));
   const afterFolders = new Map((next.categoryFolders || []).map(folder => [folder.id, folder]));
   for (const [id, folder] of afterFolders) {
@@ -1752,6 +1755,20 @@ function buildMapOperations(base, next) {
   }
   if (expectedFolderOrder.join("|") !== nextFolderOrder.join("|")) {
     operations.push({ operation_id: crypto.randomUUID(), type: "category_folder_reorder", base_order: expectedFolderOrder, order: nextFolderOrder });
+  }
+
+  // Create/update folders before assignments that may reference newly-created ones.
+  const beforeAssignments = base.categoryFolderAssignments || {}, afterAssignments = next.categoryFolderAssignments || {};
+  for (const categoryId of new Set([...Object.keys(beforeAssignments), ...Object.keys(afterAssignments)])) {
+    const had = Object.prototype.hasOwnProperty.call(beforeAssignments, categoryId);
+    const has = Object.prototype.hasOwnProperty.call(afterAssignments, categoryId);
+    if (had === has && beforeAssignments[categoryId] === afterAssignments[categoryId]) continue;
+    const folderId = has ? afterAssignments[categoryId] : null;
+    const folderSnapshot = has ? (next.categoryFolders || []).find(folder => folder.id === folderId) : null;
+    operations.push({ operation_id: crypto.randomUUID(), type: "folder_assignment", category_id: categoryId,
+      base_present: had, base_value: had ? beforeAssignments[categoryId] : null,
+      action: has ? "set" : "remove", folder_id: folderId,
+      folder_snapshot: folderSnapshot || null });
   }
 
   const beforeLoot = new Set(base.lootCatalog || []), afterLoot = new Set(next.lootCatalog || []);
