@@ -32,9 +32,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check migration file exists and has transaction-safe RPC markers
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Parse migration with PostgreSQL and PL/pgSQL grammar
         run: |
-          test -s supabase/migrations/20261218_map_operations.sql
-          grep -q "create or replace function public.apply_map_operations" supabase/migrations/20261218_map_operations.sql
+          python -m pip install --disable-pip-version-check pglast
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql, parse_plpgsql
+          sql = Path("supabase/migrations/20261218_map_operations.sql").read_text()
+          parse_sql(sql)
+          parse_plpgsql(sql)
+          print("SQL and PL/pgSQL grammar checks passed")
+          PY
+      - name: Check migration invariants
+        run: |
           grep -q "for update" supabase/migrations/20261218_map_operations.sql
           grep -q "map_applied_operations" supabase/migrations/20261218_map_operations.sql
+          grep -q "MAP_FIELD_CONFLICT" supabase/migrations/20261218_map_operations.sql
