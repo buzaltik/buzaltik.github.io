@@ -306,6 +306,77 @@ try {
     return ownerQueue === 0 && editorQueue === 0;
   });
 
+  // Also exercise a true same-field collision through the actual editor UI.
+  // One editor must retain its local operation and be offered an explicit
+  // resolution instead of silently overwriting the first accepted write.
+  const beforeSameFieldConflict = await readMapState();
+  await Promise.all([
+    ownerPage.evaluate(() => openPointEditor("ci-point")),
+    editorPage.evaluate(() => openPointEditor("ci-point"))
+  ]);
+  await Promise.all([
+    ownerPage.locator("#pName").fill("Owner same-field edit"),
+    editorPage.locator("#pName").fill("Editor same-field edit")
+  ]);
+  await Promise.all([
+    ownerPage.locator("#pSaveBtn").click(),
+    editorPage.locator("#pSaveBtn").click()
+  ]);
+
+  const afterSameFieldConflict = await waitFor("one accepted write and one rejected same-field write", async () => {
+    const state = await readMapState();
+    const name = state.payload.points.find(item => item.id === "ci-point")?.name;
+    return name === "Owner same-field edit" || name === "Editor same-field edit" ? state : null;
+  }, 20000);
+  assert.equal(afterSameFieldConflict.revision, beforeSameFieldConflict.revision + 1,
+    "Exactly one same-field write must be accepted");
+  const ownerHasConflict = await waitFor("a visible same-field conflict resolver", async () => {
+    const [ownerCount, editorCount] = await Promise.all([
+      ownerPage.locator("#mapConflictResolveBtn").count(),
+      editorPage.locator("#mapConflictResolveBtn").count()
+    ]);
+    if (ownerCount) return "owner";
+    if (editorCount) return "editor";
+    return null;
+  }, 15000);
+  const conflictPage = ownerHasConflict === "owner" ? ownerPage : editorPage;
+  const winningPage = ownerHasConflict === "owner" ? editorPage : ownerPage;
+  const localConflictPoint = await readBrowserPoint(conflictPage);
+  assert.ok(localConflictPoint, "The conflicted editor lost the local point");
+  assert.notEqual(localConflictPoint.name, afterSameFieldConflict.payload.points[0].name,
+    "The losing editor's local version must remain available before the user resolves the conflict");
+  assert.ok(await conflictPage.evaluate(() => readMapOperationQueue().length > 0),
+    "The losing editor's rejected operation must remain in its local queue");
+
+  await conflictPage.locator("#mapConflictResolveBtn").click();
+  await conflictPage.locator("#mapConflictKeepLocalBtn").waitFor({ state: "visible", timeout: 10000 });
+  await conflictPage.locator("#mapConflictKeepLocalBtn").click();
+
+  const resolvedState = await waitFor("the user's explicit local conflict choice to be saved", async () => {
+    const state = await readMapState();
+    return state.payload.points.find(item => item.id === "ci-point")?.name === localConflictPoint.name
+      ? state
+      : null;
+  }, 20000);
+  assert.equal(resolvedState.revision, afterSameFieldConflict.revision + 1,
+    "Choosing to keep the local version must create one new accepted revision");
+  await waitFor("both browser tabs to show the explicitly chosen conflict resolution", async () => {
+    const [conflictPoint, winningPoint] = await Promise.all([
+      readBrowserPoint(conflictPage),
+      readBrowserPoint(winningPage)
+    ]);
+    return conflictPoint?.name === localConflictPoint.name && winningPoint?.name === localConflictPoint.name;
+  }, 15000);
+  await waitFor("both browser operation queues to clear after conflict resolution", async () => {
+    const [ownerQueue, editorQueue] = await Promise.all([
+      ownerPage.evaluate(() => readMapOperationQueue().length),
+      editorPage.evaluate(() => readMapOperationQueue().length)
+    ]);
+    return ownerQueue === 0 && editorQueue === 0;
+  });
+  assert.equal(await conflictPage.locator("#mapConflictResolveBtn").count(), 0,
+    "The conflict action must disappear after the local queue is resolved");
+
   const beforeUiOnlyChange = await readMapState();
   await ownerPage.locator('[data-folder-collapse="folder-ci"]').click();
   await new Promise(resolve => setTimeout(resolve, 1200));
@@ -328,7 +399,7 @@ try {
     "An auth refresh without map edits must not save the map");
 
   assert.deepEqual(pageErrors, [], "Browser pages must not report uncaught JavaScript errors");
-  console.log("Browser E2E passed: two real editor sessions merged separate point fields; Realtime updated both pages; local-only folder UI changes and same-account auth refresh did not increment map revision.");
+  console.log("Browser E2E passed: two real editor sessions merged separate point fields; same-field collisions preserved the losing local edit and required an explicit conflict choice; Realtime updated both pages; local-only folder UI changes and same-account auth refresh did not increment map revision.");
 } finally {
   await browser?.close().catch(() => {});
   await new Promise(resolve => server.close(resolve)).catch(() => {});
