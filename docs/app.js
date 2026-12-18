@@ -2095,6 +2095,12 @@ async function loadApprovedMapState() {
       return;
     }
     const payload = await fetchCloudMapState();
+    // An edit may have started while the authorization refresh was fetching.
+    // Re-enter the rebase path before applying the fetched snapshot.
+    if (readMapOperationQueue().length || cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain) {
+      await receiveRealtimeMapState();
+      return;
+    }
     if (payload) {
       if (readMapOperationQueue().length === 0) await writeCloudSyncedPayload(payload);
       const pendingConfig = readPendingCategoryConfig();
