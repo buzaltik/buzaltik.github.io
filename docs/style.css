@@ -825,3 +825,30 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .resourceSuggestionNote{color:#bca49a!important}
 
 .pointCard{display:grid;gap:10px;min-width:190px}.pointCard__header{padding-bottom:9px;border-bottom:1px solid rgba(240,75,36,.22)}.pointCard__eyebrow{margin-bottom:4px;color:#ff9a54;font-size:9px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}.pointCard__title{margin:0;color:#fff1e8;font-size:17px;font-weight:850;line-height:1.2}.pointCard__image{margin:0!important;width:100%;max-height:230px!important;object-fit:cover!important;border:1px solid #70402d}.pointCard__description{color:#e0cec3;font-size:12px;line-height:1.55;overflow-wrap:anywhere}.pointCard__sectionTitle{margin-bottom:6px;color:#ff9a54;font-size:9px;font-weight:850;letter-spacing:.1em}.pointCard__chips{display:flex;flex-wrap:wrap;gap:5px}.pointCard__chip{display:inline-flex;padding:4px 8px;border:1px solid #70402d;border-radius:7px;background:#2b1b16;color:#ffe1ce;font-size:10px;font-weight:700}.pointCard__meta{padding-top:7px;border-top:1px solid rgba(255,255,255,.08);color:#a99083;font-size:9px}.pointCard .popupProposalActions{margin-top:0;padding-top:8px}.presetInfo{margin:7px 0 2px;color:#bca49a;font-size:10px;line-height:1.4}.presetPanel__actions{display:flex;gap:6px;align-items:center}#presetRenameBtn{flex:0 0 36px}@media(max-width:600px){.pointCard{min-width:165px}.pointCard__title{font-size:15px}.pointCard__image{max-height:180px!important}}
+
+/* Point popup: remove native horizontal scrollbar/arrows and keep content inside its frame. */
+.leaflet-popup-content-wrapper{
+  box-sizing:border-box!important;
+  max-width:min(84vw,540px)!important;
+  overflow:hidden!important;
+}
+.leaflet-popup-content{
+  box-sizing:border-box!important;
+  width:auto!important;
+  min-width:0!important;
+  max-width:min(78vw,500px)!important;
+  overflow-x:hidden!important;
+  overflow-y:auto!important;
+  scrollbar-width:thin!important;
+  scrollbar-color:#8a4328 #1a1210!important;
+  overscroll-behavior:contain;
+}
+.leaflet-popup-content::-webkit-scrollbar{width:5px!important;height:0!important}
+.leaflet-popup-content::-webkit-scrollbar:horizontal{display:none!important;height:0!important}
+.leaflet-popup-content::-webkit-scrollbar-track{background:#1a1210!important;border-radius:8px}
+.leaflet-popup-content::-webkit-scrollbar-thumb{background:#8a4328!important;border-radius:8px}
+.leaflet-popup-content *{box-sizing:border-box}
+.leaflet-popup-content .pointCard{width:100%;min-width:0!important;max-width:100%;overflow-wrap:anywhere}
+.leaflet-popup-content .pointCard__image{display:block;max-width:100%!important;height:auto}
+.leaflet-popup-content .popupProposalActions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.leaflet-popup-content button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
