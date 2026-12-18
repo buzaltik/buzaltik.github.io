@@ -479,6 +479,8 @@ let isAdmin = false;
 let cloudReady = false;
 let cloudSaveTimer = null;
 let mapRevision = 0;
+let cloudSyncedPayload = null;
+const STORAGE_MAP_OP_QUEUE = "buzmap_pending_operations_v1";
 const STORAGE_CONFLICT_DRAFT = "buzmap_conflict_draft_v1";
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
@@ -1335,6 +1337,33 @@ async function uploadPendingAssets() {
   }
 }
 
+function readMapOperationQueue() {
+  try { const value = JSON.parse(localStorage.getItem(STORAGE_MAP_OP_QUEUE) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
+}
+function writeMapOperationQueue(queue) { localStorage.setItem(STORAGE_MAP_OP_QUEUE, JSON.stringify(queue)); }
+function buildMapOperations(base, next) {
+  const operations = [];
+  if (!base || !next) return operations;
+  const beforePoints = new Map((base.points || []).map(point => [point.id, point]));
+  const afterPoints = new Map((next.points || []).map(point => [point.id, point]));
+  for (const [id, point] of afterPoints) {
+    const previous = beforePoints.get(id);
+    if (!previous) { operations.push({ operation_id: crypto.randomUUID(), type: "point_add", point }); continue; }
+    const changes = {}, baseFields = {};
+    for (const key of new Set([...Object.keys(previous), ...Object.keys(point)])) {
+      if (key === "id" || JSON.stringify(previous[key]) === JSON.stringify(point[key])) continue;
+      changes[key] = Object.prototype.hasOwnProperty.call(point, key) ? point[key] : null;
+      baseFields[key] = Object.prototype.hasOwnProperty.call(previous, key) ? previous[key] : null;
+    }
+    if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "point_patch", point_id: id, base: baseFields, changes });
+  }
+  for (const id of beforePoints.keys()) if (!afterPoints.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "point_delete", point_id: id });
+  const sections = ["categoryOrder","categoryMeta","lootCatalog","categoryFolders","categoryFolderAssignments","mapBackground","changeLog"];
+  const changes = {}, baseFields = {};
+  for (const key of sections) if (JSON.stringify(base[key]) !== JSON.stringify(next[key])) { changes[key] = next[key] === undefined ? null : next[key]; baseFields[key] = base[key] === undefined ? null : base[key]; }
+  if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "payload_patch", base: baseFields, changes });
+  return operations;
+}
 function scheduleCloudSave() {
   if (!supabaseClient || !cloudReady || !currentUser || !editorAuthorized) return;
   setSyncStatus("Есть несохранённые изменения…");
@@ -1370,49 +1399,43 @@ async function saveCloudState() {
 async function saveCloudStateOnce() {
   try {
     lastCloudSaveError = "";
-    const hasPendingImages = dirtyAssetKeys.size > 0;
-    if (hasPendingImages) {
-      setPointImageUploadStatus("Загружаю изображение в облако…", "working");
-      setSyncStatus("Загружаю изображение в облако…");
-    } else {
-      setSyncStatus("Сохраняю общую карту…");
-    }
     await uploadPendingAssets();
-    if (hasPendingImages) setPointImageUploadStatus("Изображение загружено. Сохраняю метку…", "done");
-    setSyncStatus("Сохраняю изменения общей карты…");
-    const payload = currentMapPayload();
-    const pendingConfigId = readPendingCategoryConfig()?.id || null;
-    const { data: saveResult, error } = await supabaseClient.rpc("save_map_state_versioned", {
-      p_payload: payload,
-      p_expected_revision: mapRevision
-    });
-    if (error) throw error;
-    if (!saveResult?.ok) {
-      if (saveResult?.conflict) {
-        localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({
-          payload, expectedRevision: mapRevision,
-          remoteRevision: Number(saveResult.revision) || 0,
-          savedAt: new Date().toISOString()
-        }));
-        const conflict = new Error("Карту уже изменил другой редактор. Ваши изменения сохранены локально и не затёрли чужие. Не обновляйте страницу; сначала нужно объединить изменения.");
-        conflict.code = "MAP_VERSION_CONFLICT";
-        throw conflict;
-      }
-      throw new Error(saveResult?.message || "Сервер отклонил сохранение карты");
+    const nextPayload = currentMapPayload();
+    if (!cloudSyncedPayload) {
+      const latest = await fetchCloudMapState();
+      if (!latest) throw new Error("Не удалось получить базовую версию карты.");
+      cloudSyncedPayload = JSON.parse(JSON.stringify(latest));
     }
-    mapRevision = Number(saveResult.revision) || mapRevision + 1;
-    if (pendingConfigId && readPendingCategoryConfig()?.id === pendingConfigId) {
-      localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
+    const pending = readMapOperationQueue();
+    const fresh = buildMapOperations(cloudSyncedPayload, nextPayload);
+    const known = new Set(pending.map(item => item.operation_id));
+    for (const item of fresh) if (!known.has(item.operation_id)) pending.push(item);
+    if (!pending.length) { setSyncStatus("Нет новых изменений"); return true; }
+    writeMapOperationQueue(pending);
+    setSyncStatus("Отправляю " + pending.length + " отдельных изменений…");
+    for (let offset = 0; offset < pending.length; offset += 200) {
+      const batch = pending.slice(offset, offset + 200);
+      const result = await supabaseClient.rpc("apply_map_operations", { p_operations: batch });
+      if (result.error) throw result.error;
+      if (!result.data || !result.data.ok) throw new Error("Сервер не подтвердил изменения.");
+      mapRevision = Number(result.data.revision) || mapRevision;
     }
+    writeMapOperationQueue([]);
+    cloudSyncedPayload = JSON.parse(JSON.stringify(nextPayload));
+    localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     lootCatalogNeedsPersist = false;
     localStorage.removeItem(STORAGE_CONFLICT_DRAFT);
-    setSyncStatus("Общая карта сохранена");
+    setSyncStatus("Изменения сохранены");
     return true;
   } catch (error) {
-    console.error("Не удалось сохранить общую карту:", error);
-    lastCloudSaveError = String(error?.message || error || "Неизвестная ошибка");
-    setPointImageUploadStatus(`Ошибка загрузки/сохранения: ${lastCloudSaveError}`, "error");
-    setSyncStatus(`Ошибка сохранения: ${lastCloudSaveError}`, true);
+    console.error("Не удалось сохранить изменения общей карты:", error);
+    lastCloudSaveError = String(error && error.message || error || "Неизвестная ошибка");
+    if (lastCloudSaveError.includes("MAP_FIELD_CONFLICT") || lastCloudSaveError.includes("MAP_SECTION_CONFLICT")) {
+      localStorage.setItem(STORAGE_CONFLICT_DRAFT, JSON.stringify({ operations: readMapOperationQueue(), payload: currentMapPayload(), savedAt: new Date().toISOString() }));
+      lastCloudSaveError = "Конфликт одного поля. Изменения остались в локальной очереди.";
+    }
+    setPointImageUploadStatus("Ошибка сохранения: " + lastCloudSaveError, "error");
+    setSyncStatus("Ошибка сохранения: " + lastCloudSaveError, true);
     return false;
   }
 }
@@ -1427,7 +1450,9 @@ async function fetchCloudMapState() {
   }
   supabaseSetupError = false;
   mapRevision = Number(data?.revision) || 0;
-  return data?.payload && typeof data.payload === "object" ? data.payload : null;
+  const payload = data?.payload && typeof data.payload === "object" ? data.payload : null;
+  if (payload && readMapOperationQueue().length === 0) cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
+  return payload;
 }
 
 function receiveRealtimeChangeLog(payload) {
