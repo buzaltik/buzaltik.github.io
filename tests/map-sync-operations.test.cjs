@@ -11,9 +11,28 @@ assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/
 
 let sequence = 0;
 const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
-vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges };`, sandbox);
-const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges } = sandbox.mapSyncTestApi;
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, resolveEditorMode };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, resolveEditorMode } = sandbox.mapSyncTestApi;
 const clone = value => JSON.parse(JSON.stringify(value));
+
+test("an authorized editor stays in editor mode after a same-account auth refresh", () => {
+  assert.equal(resolveEditorMode("user-a", "user-a", true, true, false), true);
+});
+
+test("auth refresh does not unexpectedly open editor mode", () => {
+  assert.equal(resolveEditorMode("user-a", "user-a", false, true, false), false);
+  assert.equal(resolveEditorMode(null, "user-a", false, true, false), false);
+});
+
+test("switching accounts or losing editor access closes editor mode", () => {
+  assert.equal(resolveEditorMode("user-a", "user-b", true, true, false), false);
+  assert.equal(resolveEditorMode("user-a", "user-a", true, false, false), false);
+});
+
+test("explicit editor entry opens editor mode only for an authorized user", () => {
+  assert.equal(resolveEditorMode("user-a", "user-a", false, true, true), true);
+  assert.equal(resolveEditorMode("user-a", "user-a", false, false, true), false);
+});
 
 test("UI-only changes do not schedule cloud map synchronization", () => {
   const base = {
