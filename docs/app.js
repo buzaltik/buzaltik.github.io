@@ -390,6 +390,7 @@ $sidebarClose?.addEventListener("click", () => setFilterPanelOpen(false));
 
 const $adminToggle = document.getElementById("adminToggle");
 const $authButton = document.getElementById("authButton");
+const $supportTicketBtn = document.getElementById("supportTicketBtn");
 const $contributorTopBtn = document.getElementById("contributorTopBtn");
 const $registrationBell = document.getElementById("registrationBell");
 const $registrationBellCount = document.getElementById("registrationBellCount");
@@ -2915,6 +2916,7 @@ $imageViewer?.addEventListener("click", event => {
 function updateAccountUI() {
   if ($authButton) $authButton.textContent = currentUser ? (currentProfile?.nickname || "Аккаунт") : "Войти";
   if ($contributorTopBtn) $contributorTopBtn.hidden = false;
+  if ($supportTicketBtn) $supportTicketBtn.hidden = !(currentUser && currentRole !== "owner" && !editorAuthorized);
   if ($presetPanel) $presetPanel.hidden = !currentUser;
   if ($registrationBell) $registrationBell.hidden = !(currentUser && currentRole === "owner");
   if ($proposalBell) $proposalBell.hidden = !(currentUser && currentRole === "owner");
@@ -3919,8 +3921,60 @@ function openAccountModal() {
 
 $proposalBell?.addEventListener("click", () => { void renderProposalModal("inbox"); });
 
+
+function openSupportTicketForm() {
+  if (!currentUser) { openAuthModal("login"); return; }
+  openModal("Сообщить об ошибке", `
+    <div class="helpText">Опишите, что именно работает неправильно. Сообщение увидит владелец карты.</div>
+    <div class="formRow"><label for="supportTicketTitle">Кратко: что сломалось?</label><input id="supportTicketTitle" class="field" maxlength="120" placeholder="Например: не загружается изображение"></div>
+    <div class="formRow"><label for="supportTicketBody">Подробности</label><textarea id="supportTicketBody" class="field" rows="5" maxlength="4000" placeholder="Что вы делали, что ожидали увидеть и что произошло фактически…"></textarea></div>
+    <div id="supportTicketNotice" class="helpText" role="status"></div>
+    <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Отмена</button><button class="btn" type="button" id="supportTicketSend">Отправить</button></div>
+  `);
+  document.getElementById("supportTicketSend")?.addEventListener("click", async buttonEvent => {
+    const button = buttonEvent.currentTarget;
+    const title = document.getElementById("supportTicketTitle")?.value.trim() || "";
+    const body = document.getElementById("supportTicketBody")?.value.trim() || "";
+    const notice = document.getElementById("supportTicketNotice");
+    if (title.length < 4 || body.length < 10) { if (notice) notice.textContent = "Укажите тему (от 4 символов) и подробности (от 10 символов)."; return; }
+    button.disabled = true; button.textContent = "Отправляем…";
+    const { error } = await supabaseClient.from("map_support_tickets").insert({ user_id: currentUser.id, title, body });
+    if (error) { if (notice) notice.textContent = "Не удалось отправить: " + error.message; button.disabled = false; button.textContent = "Отправить"; return; }
+    if (notice) notice.textContent = "Сообщение отправлено. Спасибо!";
+    button.textContent = "Отправлено";
+    setTimeout(closeModal, 650);
+  });
+}
+
+async function renderSupportTickets() {
+  if (currentRole !== "owner") return;
+  $modalBody.innerHTML = '<div class="proposalEmpty">Загружаю сообщения об ошибках…</div>';
+  const { data, error } = await supabaseClient.from("map_support_tickets").select("*").order("created_at", { ascending: false }).limit(100);
+  if (error) { $modalBody.innerHTML = '<div class="helpText hint--error">Не удалось загрузить тикеты: ' + esc(error.message) + '. Проверьте SQL-миграцию тикетов.</div>'; return; }
+  const tickets = Array.isArray(data) ? data : [];
+  const cards = tickets.map(ticket => {
+    const date = new Date(ticket.created_at);
+    const dateText = Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(date);
+    const status = ticket.status || "new";
+    const statusText = status === "resolved" ? "Решено" : status === "in_progress" ? "В работе" : "Новое";
+    return `<article class="supportTicket"><div class="supportTicket__head"><strong>${esc(ticket.title)}</strong><span>${statusText}</span></div><div class="supportTicket__meta">${esc(ticket.user_email || ticket.user_id)} · ${esc(dateText)}</div><p>${esc(ticket.body).replace(/\n/g,"<br>")}</p><label class="supportTicket__label" for="ticketReply-${ticket.id}">Ответ пользователю</label><textarea id="ticketReply-${ticket.id}" class="field" rows="2" maxlength="2000">${esc(ticket.admin_reply || "")}</textarea><div class="supportTicket__actions"><select class="field" data-ticket-status="${ticket.id}"><option value="new" ${status==="new"?"selected":""}>Новое</option><option value="in_progress" ${status==="in_progress"?"selected":""}>В работе</option><option value="resolved" ${status==="resolved"?"selected":""}>Решено</option></select><button class="btn" type="button" data-ticket-save="${ticket.id}">Сохранить</button></div></article>`;
+  }).join("");
+  $modalBody.innerHTML = `<div class="helpText">Сообщений: ${tickets.length}. Здесь можно менять статус и отправлять ответ.</div><div class="supportTicketList">${cards || '<div class="proposalEmpty">Пока сообщений об ошибках нет.</div>'}</div><div class="formActions"><button class="btn btn--ghost" type="button" data-ticket-back>← К регистрациям</button></div>`;
+  $modalBody.querySelector("[data-ticket-back]")?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
+  $modalBody.querySelectorAll("[data-ticket-save]").forEach(button => button.addEventListener("click", async () => {
+    const id = button.getAttribute("data-ticket-save");
+    const status = $modalBody.querySelector("[data-ticket-status=\"" + id + "\"]")?.value || "new";
+    const admin_reply = document.getElementById("ticketReply-" + id)?.value.trim() || "";
+    button.disabled = true; button.textContent = "Сохраняю…";
+    const { error: saveError } = await supabaseClient.from("map_support_tickets").update({ status, admin_reply, updated_at: new Date().toISOString() }).eq("id", id);
+    if (saveError) { alert("Не удалось сохранить тикет: " + saveError.message); button.disabled = false; button.textContent = "Сохранить"; }
+    else { button.textContent = "Сохранено"; }
+  }));
+}
+
 async function openEditorAccessModal(view = "registrations") {
   if (currentRole !== "owner") return;
+  if (view === "tickets") { openModal("Сообщения об ошибках", ""); await renderSupportTickets(); return; }
   const { data, error } = await supabaseClient.rpc("list_registered_map_users");
   const entries = Array.isArray(data) ? data : [];
   void refreshPendingRegistrationCount();
@@ -3955,12 +4009,13 @@ async function openEditorAccessModal(view = "registrations") {
     : `Аккаунтов: ${entries.length}. Здесь можно выдать или отозвать право редактора. Редактор только один одновременно.`;
   const emptyMessage = view === "registrations" ? "Новых регистраций, ожидающих подтверждения, нет." : "Зарегистрированных аккаунтов пока нет.";
   openModal(modalTitle, `
-    <div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : modalHelp}</div>
+    <div class="accessTabs"><button class="btn ${view === "registrations" ? "" : "btn--ghost"}" type="button" data-access-tab="registrations">Регистрации</button><button class="btn btn--ghost" type="button" data-access-tab="tickets">Сообщения об ошибках</button></div><div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : modalHelp}</div>
     ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните исправленное SQL-обновление из <code>supabase/migrations/20261217_registration_notifications.sql</code>.</div>` : ""}
     <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">${emptyMessage}</div>` : "")}</div>
     <div id="editorAccessNotice" class="helpText" role="status"></div>
     <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
   `);
+  $modalBody?.querySelector("[data-access-tab=tickets]")?.addEventListener("click", () => { void openEditorAccessModal("tickets"); });
   $modalBody?.querySelectorAll("button[data-grant-email]").forEach(button => {
     button.addEventListener("click", async () => {
       const email = button.getAttribute("data-grant-email") || "";
@@ -4478,6 +4533,7 @@ $adminToggle?.addEventListener("click", () => {
 $authButton?.addEventListener("click", openAccountModal);
 $contributorTopBtn?.addEventListener("click", () => { void openContributorLeaderboard(); });
 $registrationBell?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
+$supportTicketBtn?.addEventListener("click", () => openSupportTicketForm());
 $changeJournalTopBtn?.addEventListener("click", toggleChangeJournalPanel);
 $changeJournalClose?.addEventListener("click", closeChangeJournalPanel);
 $authGateSignup?.addEventListener("click", () => openAuthModal("signup"));
