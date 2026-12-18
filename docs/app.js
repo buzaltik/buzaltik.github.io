@@ -2006,8 +2006,11 @@ async function saveCloudState() {
   try {
     do {
       cloudSaveAgain = false;
+      // A newer save request may arrive while this pass is uploading assets or
+      // waiting for the RPC. Always drain that request, even if the earlier
+      // pass failed transiently; otherwise the later editor's save is discarded.
       finalResult = await saveCloudStateOnce();
-    } while (cloudSaveAgain && finalResult);
+    } while (cloudSaveAgain);
     return finalResult;
   } finally {
     cloudSaveInFlight = false;
