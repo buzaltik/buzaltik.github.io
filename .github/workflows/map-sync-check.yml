@@ -148,8 +148,10 @@ jobs:
       - uses: supabase/setup-cli@v1
         with:
           version: latest
-      - name: Install Supabase JavaScript client
-        run: npm install --no-save --no-package-lock @supabase/supabase-js
+      - name: Install Supabase client and browser test runtime
+        run: |
+          npm install --no-save --no-package-lock @supabase/supabase-js playwright
+          npx playwright install --with-deps chromium
       - name: Create isolated local Supabase config
         run: |
           mkdir -p .supabase-ci/supabase
@@ -202,6 +204,15 @@ jobs:
             echo "ANON_KEY=$ANON_KEY"
             echo "SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
           } >> "$GITHUB_ENV"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const config = {
+            url: process.env.API_URL,
+            publishableKey: process.env.ANON_KEY
+          };
+          fs.writeFileSync("docs/supabase-config.js",
+            "window.PUTEVOY_SUPABASE = " + JSON.stringify(config) + ";\n");
+          NODE
       - name: Test two real Auth users, granular writes, conflict handling, Storage and Realtime
         run: |
           node tests/supabase-local-smoke.mjs || {
@@ -217,6 +228,8 @@ jobs:
             done
             exit 1
           }
+      - name: Test the actual Atlas page in two browser editor sessions
+        run: node tests/supabase-browser-smoke.mjs
       - name: Stop temporary local Supabase stack
         if: always()
         run: |
