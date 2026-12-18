@@ -147,6 +147,14 @@ assert.ifError(afterConflictError);
 assert.equal(afterConflict.payload.points[0].name, "Owner edit", "A conflicting writer overwrote the accepted value");
 assert.equal(afterConflict.revision, 3, "A rejected operation must not increment revision");
 
+const { data: editorCanReadMap, error: editorReadError } = await editorClient
+  .from("map_state")
+  .select("id,revision")
+  .eq("id", "main")
+  .single();
+assert.ifError(editorReadError);
+assert.equal(editorCanReadMap.id, "main", "Approved editor cannot read the public map state");
+
 const storagePath = `ci-smoke/${id}.png`;
 const onePixelPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=",
