@@ -5113,7 +5113,7 @@ async function openEditorAccessModal(view = "registrations") {
     const nickname = window.prompt(`Новый никнейм для ${email} (3–20 символов):`, currentNickname);
     if (nickname === null) return;
     const cleanNickname = nickname.trim();
-    if (!/^[\\p{L}\\p{N}_-]{3,20}$/u.test(cleanNickname)) {
+    if (!/^[\p{L}\p{N}_-]{3,20}$/u.test(cleanNickname)) {
       alert("Никнейм должен содержать 3–20 букв, цифр, дефисов или подчёркиваний."); return;
     }
     button.disabled = true;
