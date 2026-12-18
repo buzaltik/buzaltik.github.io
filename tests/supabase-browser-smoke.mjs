@@ -1,0 +1,291 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { resolve, extname, sep } from "node:path";
+import { createClient } from "@supabase/supabase-js";
+import { chromium } from "playwright";
+
+const apiUrl = process.env.API_URL;
+const anonKey = process.env.ANON_KEY;
+const serviceRoleKey = process.env.SERVICE_ROLE_KEY;
+assert.ok(apiUrl && anonKey && serviceRoleKey, "Supabase local environment is incomplete");
+
+const runId = randomUUID();
+const password = `Atlas-E2E-${randomUUID()}-aA9!`;
+const ownerEmail = `atlas-browser-owner-${runId}@example.test`;
+const editorEmail = `atlas-browser-editor-${runId}@example.test`;
+const ownerNickname = `Owner${runId.slice(0, 8)}`;
+const editorNickname = `Editor${runId.slice(0, 8)}`;
+
+const admin = createClient(apiUrl, serviceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false }
+});
+
+const docsRoot = resolve(process.cwd(), "docs");
+const mimeTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webp": "image/webp",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon"
+};
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || "/", "http://127.0.0.1:8000");
+    const pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+    const filePath = resolve(docsRoot, `.${pathname}`);
+    if (filePath !== docsRoot && !filePath.startsWith(docsRoot + sep)) {
+      res.writeHead(403).end("Forbidden");
+      return;
+    }
+    const body = await readFile(filePath);
+    res.writeHead(200, {
+      "Content-Type": mimeTypes[extname(filePath).toLowerCase()] || "application/octet-stream",
+      "Cache-Control": "no-store"
+    });
+    res.end(body);
+  } catch {
+    res.writeHead(404).end("Not found");
+  }
+});
+
+let browser;
+let ownerId;
+let editorId;
+let ownerPage;
+let editorPage;
+
+async function createConfirmedUser(email) {
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true
+  });
+  assert.ifError(error);
+  assert.ok(data.user?.id, `Auth did not create ${email}`);
+  return data.user.id;
+}
+
+async function readMapState() {
+  const { data, error } = await admin
+    .from("map_state")
+    .select("payload,revision")
+    .eq("id", "main")
+    .single();
+  assert.ifError(error);
+  return data;
+}
+
+async function waitFor(description, check, timeoutMs = 15000) {
+  const started = Date.now();
+  let lastError = null;
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const result = await check();
+      if (result) return result;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error(`Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`);
+}
+
+async function signInAsEditor(page, userId, email) {
+  await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
+  await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
+  await page.locator("#authGateLogin").click();
+  await page.locator("#authEmail").fill(email);
+  await page.locator("#authPassword").fill(password);
+  await page.locator("#authSubmit").click();
+
+  await page.waitForFunction(expectedId => (
+    typeof currentUser !== "undefined"
+    && currentUser?.id === expectedId
+    && editorAuthorized === true
+    && cloudReady === true
+  ), userId, { timeout: 30000 });
+
+  await page.locator("#adminToggle").click();
+  await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+}
+
+async function editMapField(page, field, value) {
+  return page.evaluate(async ({ field, value }) => {
+    if (!editorAuthorized || !isAdmin || !cloudReady) {
+      throw new Error("Editor is not ready to save map changes");
+    }
+    const point = rawPoints.find(item => item.id === "ci-point");
+    if (!point) throw new Error("The shared CI point is missing in the browser map");
+    point[field] = value;
+    saveLocalState();
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+    return await saveCloudState();
+  }, { field, value });
+}
+
+async function readBrowserPoint(page) {
+  return page.evaluate(() => {
+    const point = rawPoints.find(item => item.id === "ci-point");
+    return point ? { name: point.name, desc: point.desc, isAdmin, editorAuthorized } : null;
+  });
+}
+
+try {
+  const userIds = await Promise.all([
+    createConfirmedUser(ownerEmail),
+    createConfirmedUser(editorEmail)
+  ]);
+  [ownerId, editorId] = userIds;
+
+  const { error: ownerRoleError } = await admin
+    .from("map_editors")
+    .insert({ user_id: ownerId, role: "owner" });
+  assert.ifError(ownerRoleError);
+
+  const { error: approvalError } = await admin
+    .from("map_access_requests")
+    .upsert({
+      user_id: editorId,
+      status: "approved",
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: ownerId
+    });
+  assert.ifError(approvalError);
+
+  const { error: editorRoleError } = await admin
+    .from("map_editors")
+    .insert({ user_id: editorId, role: "editor" });
+  assert.ifError(editorRoleError);
+
+  const { error: profilesError } = await admin.from("map_profiles").upsert([
+    { user_id: ownerId, nickname: ownerNickname },
+    { user_id: editorId, nickname: editorNickname }
+  ], { onConflict: "user_id" });
+  assert.ifError(profilesError);
+
+  const initialPayload = {
+    format: "putevoy-atlas-state-v1",
+    points: [{
+      id: "ci-point",
+      name: "Browser baseline name",
+      desc: "Browser baseline description",
+      category: "medical",
+      x: 40,
+      y: 40,
+      loot: []
+    }],
+    categoryOrder: ["medical"],
+    categoryMeta: { medical: { title: "Medical" } },
+    lootCatalog: [],
+    categoryFolders: [{ id: "folder-ci", name: "Browser CI folder" }],
+    categoryFolderAssignments: { medical: "folder-ci" },
+    changeLog: [],
+    mapBackground: null
+  };
+  const { error: stateError } = await admin.from("map_state").upsert({
+    id: "main",
+    payload: initialPayload,
+    revision: 1
+  });
+  assert.ifError(stateError);
+
+  server.listen(8000, "127.0.0.1");
+  await waitFor("the local Atlas web server", async () => {
+    const response = await fetch("http://127.0.0.1:8000/");
+    return response.ok;
+  });
+
+  browser = await chromium.launch({ headless: true });
+  const ownerContext = await browser.newContext();
+  const editorContext = await browser.newContext();
+  ownerPage = await ownerContext.newPage();
+  editorPage = await editorContext.newPage();
+
+  const pageErrors = [];
+  ownerPage.on("pageerror", error => pageErrors.push(`owner: ${error.message}`));
+  editorPage.on("pageerror", error => pageErrors.push(`editor: ${error.message}`));
+
+  await Promise.all([
+    signInAsEditor(ownerPage, ownerId, ownerEmail),
+    signInAsEditor(editorPage, editorId, editorEmail)
+  ]);
+
+  await Promise.all([
+    ownerPage.evaluate(() => openPointEditor("ci-point")),
+    editorPage.evaluate(() => openPointEditor("ci-point"))
+  ]);
+  await Promise.all([
+    ownerPage.locator("#pName").fill("Owner browser edit"),
+    editorPage.locator("#pDesc").fill("Editor browser edit")
+  ]);
+
+  await Promise.all([
+    ownerPage.locator("#pSaveBtn").click(),
+    editorPage.locator("#pSaveBtn").click()
+  ]);
+
+  const mergedState = await waitFor("both browser edits to merge in the shared map", async () => {
+    const state = await readMapState();
+    const point = state.payload.points.find(item => item.id === "ci-point");
+    return point?.name === "Owner browser edit" && point?.desc === "Editor browser edit"
+      ? state
+      : null;
+  }, 20000);
+  assert.equal(mergedState.payload.points[0].name, "Owner browser edit");
+  assert.equal(mergedState.payload.points[0].desc, "Editor browser edit");
+
+  await Promise.all([
+    ownerPage.waitForFunction(() => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      return point?.desc === "Editor browser edit";
+    }, null, { timeout: 15000 }),
+    editorPage.waitForFunction(() => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      return point?.name === "Owner browser edit";
+    }, null, { timeout: 15000 })
+  ]);
+
+  await waitFor("browser operation queues to clear", async () => {
+    const [ownerQueue, editorQueue] = await Promise.all([
+      ownerPage.evaluate(() => readMapOperationQueue().length),
+      editorPage.evaluate(() => readMapOperationQueue().length)
+    ]);
+    return ownerQueue === 0 && editorQueue === 0;
+  });
+
+  const beforeUiOnlyChange = await readMapState();
+  await ownerPage.locator('[data-folder-collapse="folder-ci"]').click();
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const afterUiOnlyChange = await readMapState();
+  assert.equal(afterUiOnlyChange.revision, beforeUiOnlyChange.revision,
+    "Collapsing a category folder must not create a cloud map save");
+
+  await editorPage.bringToFront();
+  await ownerPage.bringToFront();
+  const refreshResult = await ownerPage.evaluate(async () => {
+    const activeUser = currentUser;
+    await refreshCurrentUser(activeUser, false);
+    return { isAdmin, editorAuthorized, userId: currentUser?.id };
+  });
+  assert.deepEqual(refreshResult, { isAdmin: true, editorAuthorized: true, userId: ownerId },
+    "A same-account auth refresh must not close editor mode");
+
+  const afterAuthRefresh = await readMapState();
+  assert.equal(afterAuthRefresh.revision, afterUiOnlyChange.revision,
+    "An auth refresh without map edits must not save the map");
+
+  assert.deepEqual(pageErrors, [], "Browser pages must not report uncaught JavaScript errors");
+  console.log("Browser E2E passed: two real editor sessions merged separate point fields; Realtime updated both pages; local-only folder UI changes and same-account auth refresh did not increment map revision.");
+} finally {
+  await browser?.close().catch(() => {});
+  await new Promise(resolve => server.close(resolve).catch?.(() => {})).catch(() => {});
+  if (editorId) await admin.auth.admin.deleteUser(editorId).catch(() => {});
+  if (ownerId) await admin.auth.admin.deleteUser(ownerId).catch(() => {});
+}
