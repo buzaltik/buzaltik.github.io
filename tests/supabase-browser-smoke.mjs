@@ -624,7 +624,7 @@ try {
   await guestPage.evaluate(() => refreshGuestAccessSetting());
   await guestPage.waitForFunction(() => document.getElementById("authGateGuest")?.hidden === false, null, { timeout: 10000 });
 
-  // Registered account rows use the live profile nickname returned by the owner-only RPC.
+  // Registered account rows use the live profile nickname returned by the owner-only RPC. This run also validates the globally shared guest switch.
   const listedUsers = await ownerPage.evaluate(async () => {
     const { data, error } = await supabaseClient.rpc("list_registered_map_users");
     if (error) throw error;
