@@ -3361,7 +3361,8 @@ async function initializeAuth() {
   if (error) console.warn("Не удалось прочитать сессию Supabase:", error.message);
   await refreshCurrentUser(data?.session?.user || null, false);
   supabaseClient.auth.onAuthStateChange((_event, session) => {
-    setTimeout(() => { void refreshCurrentUser(session?.user || null, !!session?.user); }, 0);
+    // Auth refreshes (including tab focus/token renewal) must never reopen editor mode.
+    setTimeout(() => { void refreshCurrentUser(session?.user || null, false); }, 0);
   });
 }
 
