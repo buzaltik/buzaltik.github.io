@@ -342,11 +342,21 @@ begin
           raise exception 'Недопустимый раздел карты: %', field_name;
         end if;
         current_value := current_payload->field_name;
-        if current_value is distinct from (op->'base')->field_name
-           and current_value is distinct from (op->'changes')->field_name then
+        desired_present := not (coalesce(op->'remove', '[]'::jsonb) ? field_name);
+        base_present := coalesce(op->'base_present', '[]'::jsonb) ? field_name;
+        if (current_payload ? field_name) = desired_present
+           and (not desired_present or current_value is not distinct from (op->'changes')->field_name) then
+          continue;
+        end if;
+        if (current_payload ? field_name) is distinct from base_present
+           or (base_present and current_value is distinct from (op->'base')->field_name) then
           raise exception 'MAP_SECTION_CONFLICT:%', field_name using errcode = '40001';
         end if;
-        current_payload := jsonb_set(current_payload, array[field_name], (op->'changes')->field_name, true);
+        if not desired_present then
+          current_payload := current_payload - field_name;
+        else
+          current_payload := jsonb_set(current_payload, array[field_name], (op->'changes')->field_name, true);
+        end if;
       end loop;
     else
       raise exception 'Неизвестный тип операции';
