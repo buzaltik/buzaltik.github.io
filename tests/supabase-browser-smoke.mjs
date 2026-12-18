@@ -27,6 +27,14 @@ const indexPath = resolve(docsRoot, "index.html");
 const vendorDir = resolve(docsRoot, "vendor");
 const vendorBundlePath = resolve(vendorDir, "supabase.js");
 const originalIndexHtml = await readFile(indexPath, "utf8");
+const configPath = resolve(docsRoot, "supabase-config.js");
+const originalSupabaseConfig = await readFile(configPath, "utf8");
+// Write the local endpoint and key in this process so the browser test does not
+// depend on a previous Actions step having modified the checked-out config file.
+await writeFile(configPath, `window.PUTEVOY_SUPABASE = ${JSON.stringify({
+  url: apiUrl,
+  publishableKey: anonKey
+})};\\n`);
 const supabaseUmdPath = resolve(process.cwd(), "node_modules/@supabase/supabase-js/dist/umd/supabase.js");
 const supabaseUmd = await readFile(supabaseUmdPath, "utf8");
 const cdnSupabaseTag = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>';
@@ -325,6 +333,7 @@ try {
   await browser?.close().catch(() => {});
   await new Promise(resolve => server.close(resolve)).catch(() => {});
   await writeFile(indexPath, originalIndexHtml).catch(() => {});
+  await writeFile(configPath, originalSupabaseConfig).catch(() => {});
   await unlink(vendorBundlePath).catch(() => {});
   if (editorId) await admin.auth.admin.deleteUser(editorId).catch(() => {});
   if (ownerId) await admin.auth.admin.deleteUser(ownerId).catch(() => {});
