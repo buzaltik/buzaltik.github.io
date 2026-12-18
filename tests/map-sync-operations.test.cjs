@@ -1,0 +1,106 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const source = fs.readFileSync(path.join(process.cwd(), "docs/app.js"), "utf8");
+const start = source.indexOf("function applyMapOperationsToPayload(base, operations) {");
+const end = source.indexOf("\nfunction scheduleCloudSave()", start);
+assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/app.js");
+
+let sequence = 0;
+const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload } = sandbox.mapSyncTestApi;
+const clone = value => JSON.parse(JSON.stringify(value));
+
+test("different fields of the same point combine without overwriting", () => {
+  const base = { points: [{ id: "p1", name: "Old", desc: "Old" }] };
+  const local = clone(base);
+  local.points[0].name = "Local name";
+  const remote = clone(base);
+  remote.points[0].desc = "Remote description";
+  const ops = buildMapOperations(base, local);
+  const merged = applyMapOperationsToPayload(remote, ops);
+  assert.deepEqual(clone(merged.points[0]), { id: "p1", name: "Local name", desc: "Remote description" });
+});
+
+test("retries do not generate operations already represented by the queue", () => {
+  const base = { points: [{ id: "p1", name: "Old" }] };
+  const local = { points: [{ id: "p1", name: "Changed" }] };
+  const queued = buildMapOperations(base, local);
+  const projected = applyMapOperationsToPayload(base, queued);
+  assert.equal(buildMapOperations(projected, local).length, 0);
+});
+
+test("category metadata changes are property granular", () => {
+  const base = { categoryMeta: { medical: { title: "Medical", description: "Old" } } };
+  const local = clone(base);
+  local.categoryMeta.medical.description = "Local description";
+  const remote = clone(base);
+  remote.categoryMeta.medical.title = "Remote title";
+  const ops = buildMapOperations(base, local);
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].type, "category_meta_patch");
+  const merged = applyMapOperationsToPayload(remote, ops);
+  assert.deepEqual(clone(merged.categoryMeta.medical), { title: "Remote title", description: "Local description" });
+});
+
+test("folder assignments for different categories are independent", () => {
+  const base = { categoryFolderAssignments: {} };
+  const local = { categoryFolderAssignments: { medical: "folder-a" } };
+  const remote = { categoryFolderAssignments: { food: "folder-b" } };
+  const merged = applyMapOperationsToPayload(remote, buildMapOperations(base, local));
+  assert.deepEqual(clone(merged.categoryFolderAssignments), { medical: "folder-a", food: "folder-b" });
+});
+
+test("independent folder additions are retained", () => {
+  const base = { categoryFolders: [] };
+  const local = { categoryFolders: [{ id: "local", name: "Local" }] };
+  const remote = { categoryFolders: [{ id: "remote", name: "Remote" }] };
+  const merged = applyMapOperationsToPayload(remote, buildMapOperations(base, local));
+  assert.deepEqual(clone(merged.categoryFolders.map(folder => folder.id).sort()), ["local", "remote"]);
+});
+
+test("catalog additions from separate editors are retained", () => {
+  const base = { lootCatalog: ["Old"] };
+  const local = { lootCatalog: ["Local", "Old"] };
+  const remote = { lootCatalog: ["Old", "Remote"] };
+  const merged = applyMapOperationsToPayload(remote, buildMapOperations(base, local));
+  assert.deepEqual(clone(merged.lootCatalog.sort()), ["Local", "Old", "Remote"]);
+});
+
+test("category additions coexist without moving an already-present category", () => {
+  const base = { categoryOrder: ["a"] };
+  const local = { categoryOrder: ["a", "local"] };
+  const remote = { categoryOrder: ["a", "remote"] };
+  const merged = applyMapOperationsToPayload(remote, buildMapOperations(base, local));
+  assert.deepEqual(clone(merged.categoryOrder), ["a", "remote", "local"]);
+});
+
+test("new journal entries preserve newest-first order", () => {
+  const base = { changeLog: [{ id: "old", label: "old" }] };
+  const next = { changeLog: [{ id: "new-2", label: "newest" }, { id: "new-1", label: "older new" }, { id: "old", label: "old" }] };
+  const merged = applyMapOperationsToPayload(base, buildMapOperations(base, next));
+  assert.deepEqual(clone(merged.changeLog.map(entry => entry.id)), ["new-2", "new-1", "old"]);
+});
+
+test("removing a point field is encoded as an explicit removal", () => {
+  const base = { points: [{ id: "p1", name: "Name", desc: "Description" }] };
+  const next = { points: [{ id: "p1", name: "Name" }] };
+  const [operation] = buildMapOperations(base, next);
+  assert.equal(operation.type, "point_patch");
+  assert.deepEqual(clone(operation.remove), ["desc"]);
+  const merged = applyMapOperationsToPayload(base, [operation]);
+  assert.equal(Object.hasOwn(merged.points[0], "desc"), false);
+});
+
+test("category metadata field removal does not replace the whole category", () => {
+  const base = { categoryMeta: { medical: { title: "Medical", description: "Old", icon: "icon" } } };
+  const next = { categoryMeta: { medical: { title: "Medical", icon: "icon" } } };
+  const [operation] = buildMapOperations(base, next);
+  const remote = { categoryMeta: { medical: { title: "Remote title", description: "Old", icon: "icon" } } };
+  const merged = applyMapOperationsToPayload(remote, [operation]);
+  assert.deepEqual(clone(merged.categoryMeta.medical), { title: "Remote title", icon: "icon" });
+});
