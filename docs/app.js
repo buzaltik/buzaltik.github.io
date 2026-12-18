@@ -503,13 +503,16 @@ async function readCloudSyncedPayload() {
     return null;
   }
 }
-async function writeCloudSyncedPayload(payload) {
+async function writeCloudSyncedPayload(payload, isStillCurrent = null) {
   const dbKey = mapCloudBaseDbKey();
-  cloudSyncedPayload = payload ? JSON.parse(JSON.stringify(payload)) : null;
-  if (!cloudSyncedPayload) return;
-  const snapshot = cloudSyncedPayload;
+  const snapshot = payload ? JSON.parse(JSON.stringify(payload)) : null;
+  if (!snapshot) return false;
   try {
     const db = await openMapSyncDb();
+    // A newer Realtime notification may arrive while IndexedDB is opening.
+    // Do not let an older async response replace the newer base snapshot.
+    if (isStillCurrent && !isStillCurrent()) return false;
+    cloudSyncedPayload = snapshot;
     await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readwrite");
       tx.objectStore("state").put(snapshot, dbKey);
@@ -517,8 +520,11 @@ async function writeCloudSyncedPayload(payload) {
       tx.onerror = () => reject(tx.error || new Error("Не удалось сохранить базовую версию карты"));
       tx.onabort = () => reject(tx.error || new Error("Сохранение базовой версии карты отменено"));
     });
+    return true;
   } catch (error) {
+    if (!isStillCurrent || isStillCurrent()) cloudSyncedPayload = snapshot;
     console.warn("Не удалось сохранить базовую версию карты в IndexedDB:", error);
+    return false;
   }
 }
 let cloudSaveInFlight = false;
@@ -1933,7 +1939,7 @@ async function receiveRealtimeMapState() {
     return;
   }
 
-  await writeCloudSyncedPayload(payload);
+  if (!await writeCloudSyncedPayload(payload, () => syncSequence === realtimeMapSyncSequence)) return;
   const rebased = applyMapOperationsToPayload(payload, pending);
   await hydrateCloudAssets(rebased);
   if (syncSequence !== realtimeMapSyncSequence) return;
