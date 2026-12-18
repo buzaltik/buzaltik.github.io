@@ -389,6 +389,7 @@ $sidebarClose?.addEventListener("click", () => setFilterPanelOpen(false));
 
 const $adminToggle = document.getElementById("adminToggle");
 const $authButton = document.getElementById("authButton");
+const $contributorTopBtn = document.getElementById("contributorTopBtn");
 const $registrationBell = document.getElementById("registrationBell");
 const $registrationBellCount = document.getElementById("registrationBellCount");
 const $proposalBell = document.getElementById("proposalBell");
@@ -461,6 +462,9 @@ const supabaseClient = window.supabase?.createClient && SUPABASE_URL && SUPABASE
 const ASSET_BUCKET = "map-assets";
 const PROPOSAL_BUCKET = "map-proposal-attachments";
 let currentUser = null;
+let currentProfile = null;
+let profileLoadFailed = false;
+let nicknamePromptedUserId = "";
 let currentRole = null;
 let editorAuthorized = false;
 let mapApproved = false;
@@ -2762,7 +2766,8 @@ $imageViewer?.addEventListener("click", event => {
 });
 
 function updateAccountUI() {
-  if ($authButton) $authButton.textContent = currentUser ? "Аккаунт" : "Войти";
+  if ($authButton) $authButton.textContent = currentUser ? (currentProfile?.nickname || "Аккаунт") : "Войти";
+  if ($contributorTopBtn) $contributorTopBtn.hidden = false;
   if ($presetPanel) $presetPanel.hidden = !currentUser;
   if ($registrationBell) $registrationBell.hidden = !(currentUser && currentRole === "owner");
   if ($proposalBell) $proposalBell.hidden = !(currentUser && currentRole === "owner");
@@ -2813,6 +2818,86 @@ function updateAuthGate() {
   if ($layout) $layout.inert = showWelcome;
 }
 
+async function refreshCurrentProfile(promptIfMissing = false) {
+  currentProfile = null;
+  profileLoadFailed = false;
+  if (!currentUser || !supabaseClient) return;
+  const { data, error } = await supabaseClient.from("map_profiles").select("nickname").eq("user_id", currentUser.id).maybeSingle();
+  if (error) {
+    profileLoadFailed = true;
+    console.warn("Не удалось загрузить профиль:", error.message);
+    return;
+  }
+  currentProfile = data || null;
+  if (!currentProfile && promptIfMissing && nicknamePromptedUserId !== currentUser.id) {
+    nicknamePromptedUserId = currentUser.id;
+    openNicknameModal(true);
+  }
+}
+
+function openNicknameModal(required = false) {
+  if (!currentUser) return;
+  const existing = currentProfile?.nickname || "";
+  openModal(existing ? "Ваш никнейм" : "Укажите никнейм", `
+    <div class="helpText">${required ? "Перед использованием предложений укажите публичный никнейм. Он будет отображаться в рейтинге участников, а ваша почта останется скрытой." : "Никнейм виден другим участникам и используется в рейтинге вклада в развитие карты."}</div>
+    <div class="formRow"><label for="profileNickname">Никнейм</label><input class="field" id="profileNickname" maxlength="20" autocomplete="nickname" value="${esc(existing)}" placeholder="Например, DarkWolf"></div>
+    <div class="helpText">От 3 до 20 символов: буквы, цифры, дефис или нижнее подчёркивание. Никнейм должен быть уникальным.</div>
+    <div id="profileNicknameNotice" class="proposalNotice" role="status" aria-live="polite"></div>
+    <div class="formActions"><button class="btn" type="button" id="profileNicknameSave">${existing ? "Сохранить" : "Продолжить"}</button>${required ? "" : '<button class="btn btn--ghost" type="button" data-close>Отмена</button>'}</div>
+  `);
+  document.getElementById("profileNicknameSave")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    const notice = document.getElementById("profileNicknameNotice");
+    const nickname = String(document.getElementById("profileNickname")?.value || "").trim();
+    const setNotice = (message, failed = false) => {
+      if (!notice) return;
+      notice.textContent = message;
+      notice.classList.toggle("proposalNotice--error", failed);
+    };
+    if (!/^[\p{L}\p{N}_-]{3,20}$/u.test(nickname)) {
+      setNotice("Используйте 3–20 букв, цифр, дефисов или нижних подчёркиваний.", true);
+      return;
+    }
+    button.disabled = true;
+    setNotice("Сохраняю никнейм…");
+    const { error } = await supabaseClient.from("map_profiles").upsert({ user_id: currentUser.id, nickname }, { onConflict: "user_id" });
+    button.disabled = false;
+    if (error) {
+      setNotice(error.code === "23505" ? "Этот никнейм уже занят. Выберите другой." : `Не удалось сохранить: ${error.message}`, true);
+      return;
+    }
+    currentProfile = { nickname };
+    profileLoadFailed = false;
+    closeModal();
+    updateAccountUI();
+  });
+}
+
+async function openContributorLeaderboard() {
+  openModal("ТОП ВКЛАД В РАЗВИТИЕ", '<div class="proposalEmpty">Загружаю рейтинг участников…</div>');
+  const { data, error } = await supabaseClient.rpc("get_contributor_leaderboard");
+  if (error) {
+    $modalBody.innerHTML = `<div class="helpText">Не удалось загрузить рейтинг.</div><div class="helpText hint--error">${esc(error.message)}. Возможно, ещё не выполнена миграция профилей и рейтинга.</div>`;
+    return;
+  }
+  const rows = Array.isArray(data) ? data : [];
+  if (!rows.length) {
+    $modalBody.innerHTML = '<div class="proposalEmpty">Пока нет принятых предложений. Станьте первым участником рейтинга!</div>';
+    return;
+  }
+  const medals = ["🥇", "🥈", "🥉"];
+  $modalBody.innerHTML = `
+    <div class="contributorIntro">Участники, чьи предложения по добавлению и исправлению меток были приняты владельцем карты.</div>
+    <div class="contributorList">${rows.map((row, index) => `
+      <div class="contributorRow ${currentUser && row.user_id === currentUser.id ? "contributorRow--self" : ""}">
+        <span class="contributorRank">${medals[index] || (index + 1)}</span>
+        <div class="contributorIdentity"><strong>${esc(row.nickname)}</strong>${currentUser && row.user_id === currentUser.id ? '<span>Это вы</span>' : ""}</div>
+        <strong class="contributorScore">${Number(row.accepted_count) || 0}</strong>
+      </div>`).join("")}</div>
+    <div class="helpText contributorFootnote">Учитываются только принятые предложения на добавление и исправление меток. Жалобы и отклонённые предложения не начисляют баллы.</div>
+  `;
+}
+
 async function refreshCurrentUser(user, enterEditor = false) {
   const wasApproved = mapApproved;
   currentUser = user || null;
@@ -2821,6 +2906,9 @@ async function refreshCurrentUser(user, enterEditor = false) {
   mapApproved = false;
   mapAccessStatus = "pending";
   if (!currentUser) {
+    currentProfile = null;
+    profileLoadFailed = false;
+    nicknamePromptedUserId = "";
     if (realtimeChannel) void supabaseClient?.removeChannel(realtimeChannel);
     realtimeChannel = null;
     realtimeUserId = null;
@@ -2855,6 +2943,10 @@ async function refreshCurrentUser(user, enterEditor = false) {
   }
   updateAuthGate();
   updateAccountUI();
+  if (currentUser) {
+    await refreshCurrentProfile(true);
+    updateAccountUI();
+  }
   if (!wasApproved && mapApproved && cloudReady) await loadApprovedMapState();
 }
 
@@ -3248,6 +3340,7 @@ function startProposalMoveMode(draft) {
 
 function openProposalForm(kind, { point = null, coordinates = null, category = "", draft = null } = {}) {
   if (!currentUser || !mapApproved || editorAuthorized) return;
+  if (!currentProfile?.nickname) { openNicknameModal(true); return; }
   if (!["add", "edit", "report"].includes(kind)) return;
   if ((kind === "edit" || kind === "report") && !point) return;
 
@@ -3334,6 +3427,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       notice.classList.toggle("proposalNotice--error", failed);
     };
     if (!currentUser || !mapApproved || editorAuthorized) return setNotice("Сейчас этот аккаунт не может отправлять предложения.", true);
+    if (!currentProfile?.nickname) { openNicknameModal(true); return; }
     const description = String(document.getElementById("proposalDescription")?.value || "").trim();
     const name = isPointProposal ? String(document.getElementById("proposalName")?.value || "").trim() : "";
     const selectedCategory = isPointProposal ? String(document.getElementById("proposalCategory")?.value || "").trim() : null;
@@ -3650,7 +3744,8 @@ function openAccountModal() {
   if (!currentUser) return openAuthModal("login");
   const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Просмотр карты";
   openModal("Аккаунт", `
-    <div class="accountSummary"><strong>${esc(currentUser.email || "Аккаунт")}</strong><span>${esc(roleText)}</span></div>
+    <div class="accountSummary"><strong>${esc(currentProfile?.nickname || "Никнейм не указан")}</strong><span>${esc(roleText)}</span></div>
+    <div class="formActions"><button class="btn btn--ghost" type="button" id="editProfileNicknameBtn">${currentProfile?.nickname ? "Изменить никнейм" : "Указать никнейм"}</button></div>
     ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">${mapApproved ? "Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора." : "Карта доступна для просмотра. После подтверждения доступа владельцем вы сможете отправлять предложения и жалобы на метки. Личные пресеты доступны уже сейчас."}</div>` : ""}
     ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
@@ -3658,6 +3753,7 @@ function openAccountModal() {
     ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
+  document.getElementById("editProfileNicknameBtn")?.addEventListener("click", () => openNicknameModal(false));
   document.getElementById("myProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("mine"); });
   document.getElementById("playerProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("inbox"); });
   document.getElementById("registrationApprovalBtn")?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
@@ -4210,6 +4306,7 @@ $adminToggle?.addEventListener("click", () => {
   else setAdmin(!isAdmin);
 });
 $authButton?.addEventListener("click", openAccountModal);
+$contributorTopBtn?.addEventListener("click", () => { void openContributorLeaderboard(); });
 $registrationBell?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
 $changeJournalTopBtn?.addEventListener("click", toggleChangeJournalPanel);
 $changeJournalClose?.addEventListener("click", closeChangeJournalPanel);
