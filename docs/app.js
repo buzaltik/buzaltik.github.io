@@ -2725,7 +2725,7 @@ function bindPointPopupActions() {
     button.onclick = clickEvent => {
       clickEvent.preventDefault();
       const kind = button.getAttribute("data-point-proposal");
-      if (kind === "edit" || kind === "report" || kind === "loot") openProposalForm(kind, { point: activePointPopup });
+      if (kind === "edit" || kind === "report") openProposalForm(kind, { point: activePointPopup });
     };
   });
   const editButton = popupElement?.querySelector("button[data-edit-point]");
@@ -3403,7 +3403,7 @@ function getPointPopupHtml(point) {
       ${lootHtml}
       ${updatedLabel ? `<footer class="pointCard__meta">Обновлено: ${esc(updatedLabel)}</footer>` : ""}
       ${isAdmin ? `<div class="popupProposalActions"><button data-edit-point="${esc(point.id)}" class="btn" type="button">Редактировать точку</button></div>` : ""}
-      ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="loot">Предложить ресурс</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Сообщить об ошибке</button></div>` : ""}
+      ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Сообщить об ошибке</button></div>` : ""}
     </article>
   `;
 }
@@ -4368,7 +4368,7 @@ function renderChangeJournalPanel() {
 }
 
 function proposalKindTitle(kind) {
-  return kind === "add" ? "Новая метка" : kind === "edit" ? "Исправление метки" : kind === "loot" ? "Новый ресурс метки" : "Жалоба на метку";
+  return kind === "add" ? "Новая метка" : kind === "edit" ? "Исправление метки" : "Жалоба на метку";
 }
 
 function proposalStatusTitle(status, kind) {
@@ -4457,10 +4457,10 @@ function startProposalMoveMode(draft) {
 function openProposalForm(kind, { point = null, coordinates = null, category = "", draft = null } = {}) {
   if (!currentUser || !mapApproved || editorAuthorized) return;
   if (!currentProfile?.nickname) { openNicknameModal(true); return; }
-  if (!["add", "edit", "report", "loot"].includes(kind)) return;
+  if (!["add", "edit", "report"].includes(kind)) return;
   if ((kind === "edit" || kind === "report" || kind === "loot") && !point) return;
 
-  const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить исправление" : kind === "loot" ? "Предложить ресурс для метки" : "Пожаловаться на метку";
+  const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить исправление" : "Пожаловаться на метку";
   const isPointProposal = kind === "add" || kind === "edit";
   const defaultCategory = draft?.category || category || point?.category || categoryOrder[0] || "building";
   const proposedCoordinates = kind === "edit"
@@ -4474,13 +4474,15 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(draft?.name ?? (kind === "edit" ? point.name : getCategoryTitle(defaultCategory)))}" placeholder="Например: Улей" required></div>
       <div class="formRow"><label for="proposalCategory">Категория</label><select class="field" id="proposalCategory">${proposalCategoryOptions(defaultCategory)}</select></div>
       ${kind === "edit" ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : "Останется на текущем месте"}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕНЕСТИ</button></div>` : ""}
-    ` : kind === "loot" ? `<div class="formRow"><label for="proposalName">Что добывается у этой метки?</label><input class="field" id="proposalName" maxlength="100" value="${esc(draft?.name || "")}" placeholder="Например: Редкий трофей" required></div><div class="helpText">Ресурс будет добавлен в список этой метки только после одобрения владельцем.</div>` : ""}
+      ${kind === "edit" ? `<div class="formRow"><label for="proposalLootList">Что добывается у этой метки?</label><div class="lootChipList" id="proposalLootList"></div><div class="lootPickerControl"><div class="lootPickerEntry"><input class="field" id="proposalLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="proposalLootSuggestions" placeholder="Например: Редкий трофей" /><div class="lootEntrySuggestions" id="proposalLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы" hidden></div></div><button class="btn lootAddButton" type="button" id="proposalLootAddBtn">+</button></div><div class="helpText">Добавьте ресурсы к предложению. Владелец сможет проверить и одобрить весь список.</div></div>` : ""}
+    ` : ""}
     <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(draft?.description ?? (kind === "edit" ? getPointDescription(point) : ""))}</textarea></div>
     ${kind !== "loot" ? `<div class="formRow"><label for="proposalImage">${kind === "report" ? "Скриншот к жалобе" : "Картинка к описанию"}</label><input class="field" id="proposalImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"><div class="fileHelp" id="proposalImageHelp">Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.</div><img id="proposalImagePreview" class="proposalAttachmentPreview" alt="Предпросмотр вложения" hidden></div>` : ""}
     <div id="proposalFormNotice" class="proposalNotice" role="status" aria-live="polite"></div>
     <div class="formActions"><button class="btn" type="button" id="proposalSubmitBtn">Отправить владельцу</button><button class="btn btn--ghost" type="button" data-close>Отмена</button></div>
   `);
 
+  const proposalLootPicker = kind === "edit" ? mountLootPicker({ listId: "proposalLootList", inputId: "proposalLootInput", suggestionsId: "proposalLootSuggestions", addButtonId: "proposalLootAddBtn", initialItems: draft?.loot ?? point?.loot }) : null;
   let attachedFile = draft?.attachedFile || null;
   let previewUrl = "";
   const fileInput = document.getElementById("proposalImage");
@@ -4526,6 +4528,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       name: String(document.getElementById("proposalName")?.value || "").trim(),
       category: String(document.getElementById("proposalCategory")?.value || defaultCategory).trim(),
       description: String(document.getElementById("proposalDescription")?.value || "").trim(),
+      loot: proposalLootPicker?.getItems() || [],
       attachedFile
     };
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -4545,14 +4548,12 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
     if (!currentUser || !mapApproved || editorAuthorized) return setNotice("Сейчас этот аккаунт не может отправлять предложения.", true);
     if (!currentProfile?.nickname) { openNicknameModal(true); return; }
     const description = String(document.getElementById("proposalDescription")?.value || "").trim();
-    const name = isPointProposal || kind === "loot" ? String(document.getElementById("proposalName")?.value || "").trim() : "";
-    const selectedCategory = isPointProposal ? String(document.getElementById("proposalCategory")?.value || "").trim() : kind === "loot" ? String(point?.category || "").trim() : null;
+    const name = isPointProposal ? String(document.getElementById("proposalName")?.value || "").trim() : "";
+    const selectedCategory = isPointProposal ? String(document.getElementById("proposalCategory")?.value || "").trim() : null;
     const proposedX = kind === "add" || kind === "edit" ? Number(proposedCoordinates?.x) : null;
     const proposedY = kind === "add" || kind === "edit" ? Number(proposedCoordinates?.y) : null;
     if (kind === "report" && !description) return setNotice("Опишите, что нужно проверить.", true);
     if (isPointProposal && !name) return setNotice("Укажите название метки.", true);
-    if (kind === "loot" && !name) return setNotice("Укажите название ресурса.", true);
-    if (kind === "loot" && !point?.id) return setNotice("Не удалось определить метку.", true);
     if (isPointProposal && !selectedCategory) return setNotice("Выберите категорию.", true);
     if ((kind === "add" || kind === "edit") && (!Number.isFinite(proposedX) || proposedX < 0 || proposedX > 3734 || !Number.isFinite(proposedY) || proposedY < 0 || proposedY > 5600)) return setNotice("Положение должно оставаться внутри карты.", true);
 
@@ -4580,6 +4581,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
         category: selectedCategory,
         name: name || null,
         description,
+        loot_items: kind === "edit" ? (proposalLootPicker?.getItems() || []) : null,
         attachment_path: attachmentPath
       });
       if (error) {
@@ -4700,9 +4702,7 @@ async function renderProposalModal(view) {
     const status = proposal.status || "pending";
     const isPending = status === "pending";
     let detail = "";
-    if (proposal.kind === "loot") {
-      detail = `<div><strong>Метка:</strong> ${esc(point ? (point.name || getCategoryTitle(point.category)) : "Точка больше не найдена")}</div><div><strong>Предлагаемый ресурс:</strong> ${esc(proposal.name || "")}</div>${proposal.description ? `<div><strong>Комментарий:</strong> ${esc(proposal.description)}</div>` : ""}`;
-    } else if (proposal.kind === "add") {
+    if (proposal.kind === "add") {
       detail = `<div><strong>Новая метка:</strong> ${esc(proposal.name || categoryTitle || "Без названия")} · ${esc(categoryTitle)}</div>`;
     } else if (proposal.kind === "edit") {
       const currentLabel = point ? `${point.name || getCategoryTitle(point.category)} · ${getCategoryTitle(point.category)}` : "Точка больше не найдена";
@@ -4718,7 +4718,7 @@ async function renderProposalModal(view) {
     const actions = ownerView && isPending ? `<div class="proposalCard__actions">
       ${proposal.kind === "report"
         ? `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}">Отметить рассмотренной</button>`
-        : `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}" ${(proposal.kind === "edit" || proposal.kind === "loot") && !point ? "disabled" : ""}>${proposal.kind === "loot" ? "Добавить ресурс" : "Принять и внести"}</button>`}
+        : `<button class="btn" type="button" data-proposal-review="approved" data-proposal-id="${esc(proposal.id)}" ${proposal.kind === "edit" && !point ? "disabled" : ""}>Принять и внести</button>`}
       <button class="btn btn--ghost danger" type="button" data-proposal-review="rejected" data-proposal-id="${esc(proposal.id)}">Отклонить</button>
     </div>` : "";
     return `<article class="proposalCard">
@@ -4783,7 +4783,7 @@ async function reviewMapProposal(proposal, status, button) {
     let payload = null;
     if (approving && proposal.kind !== "report") {
       if (!cloudReady || !Array.isArray(rawPoints)) throw new Error("Общая карта ещё не загружена. Обновите страницу и попробуйте снова.");
-      if ((proposal.kind === "edit" || proposal.kind === "loot") && !rawPoints.some(item => String(item.id) === String(proposal.point_id))) {
+      if ((proposal.kind === "edit") && !rawPoints.some(item => String(item.id) === String(proposal.point_id))) {
         throw new Error("Этой метки больше нет на карте; предложение нельзя применить.");
       }
       previousPoints = JSON.parse(JSON.stringify(rawPoints));
@@ -4808,17 +4808,12 @@ async function reviewMapProposal(proposal, status, button) {
         rawPoints.push(acceptedPoint);
         enabledCategories.add(acceptedPoint.category);
         if (!categoryOrder.includes(acceptedPoint.category)) categoryOrder.push(acceptedPoint.category);
-      } else if (proposal.kind === "loot") {
-        acceptedPoint = rawPoints.find(item => String(item.id) === String(proposal.point_id));
-        if (getPointLoot(acceptedPoint).some(item => lootKey(item) === lootKey(proposal.name))) {
-          throw new Error("Этот ресурс уже указан у метки или в общей категории.");
-        }
-        acceptedPoint.loot = parseLootItems([...parseLootItems(acceptedPoint.loot), proposal.name]);
       } else {
         acceptedPoint = rawPoints.find(item => String(item.id) === String(proposal.point_id));
         acceptedPoint.name = proposal.name || acceptedPoint.name;
         acceptedPoint.category = proposal.category || acceptedPoint.category;
         acceptedPoint.desc = proposal.description || "";
+        if (Array.isArray(proposal.loot_items)) acceptedPoint.loot = parseLootItems(proposal.loot_items);
         acceptedPoint.x = Number(proposal.x);
         acceptedPoint.y = Number(proposal.y);
         if (descriptionImage) acceptedPoint.descriptionImage = descriptionImage;
