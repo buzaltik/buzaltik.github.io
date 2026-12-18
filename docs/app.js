@@ -5082,9 +5082,6 @@ async function openEditorAccessModal(view = "registrations") {
     const accessLabel = accessStatus === "approved" ? "Доступ к карте подтверждён"
       : accessStatus === "denied" ? "Доступ отклонён" : "Ожидает одобрения";
     let action = "";
-    if (view === "accounts" && editorAuthorized) {
-      action = `<button class="btn btn--ghost" type="button" data-force-nickname="${esc(entry.email || "")}" data-current-nickname="${esc(entry.nickname || "")}">Сменить никнейм</button>`;
-    }
     if (currentRole === "owner" && view === "registrations") {
       action = `<button class="btn" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="approved" ${!confirmed ? "disabled" : ""}>Одобрить доступ</button><button class="btn btn--ghost" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Отклонить</button>`;
     } else if (currentRole === "owner" && accessStatus !== "approved") {
@@ -5094,6 +5091,7 @@ async function openEditorAccessModal(view = "registrations") {
     } else if (currentRole === "owner" && entry.role !== "owner") {
       action = `<button class="btn" type="button" data-grant-email="${esc(entry.email || "")}" ${editorAlreadyAssigned ? "disabled" : ""}>Выдать редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
     }
+    if (view === "accounts" && editorAuthorized) action = `<button class="btn btn--ghost" type="button" data-force-nickname="${esc(entry.email || "")}" data-current-nickname="${esc(entry.nickname || "")}">Сменить никнейм</button>${action}`;
     return `<div class="accessRow"><div><strong>${esc(entry.nickname || "Никнейм не указан")} · ${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
   }).join("");
   const modalTitle = view === "registrations" ? "Подтверждение регистрации" : "Зарегистрированные аккаунты";
