@@ -4869,6 +4869,76 @@ async function reviewMapProposal(proposal, status, button) {
   }
 }
 
+function getLootInventoryEntries() {
+  const usage = getLootUsageIndex();
+  const names = new Map();
+  for (const value of [...lootCatalog, ...usage.values()]) {
+    const label = canonicalLootLabel(typeof value === 'string' ? value : value.name);
+    const key = lootKey(label);
+    if (key && !names.has(key)) names.set(key, label);
+  }
+  return [...names.entries()].map(([key, name]) => {
+    const details = usage.get(key);
+    return { key, name, points: details?.points || 0, categories: details ? [...details.categories].sort((a,b)=>a.localeCompare(b,'ru')) : [] };
+  }).sort((a,b)=>compareLootNames(a.name,b.name));
+}
+
+function replaceLootEverywhere(sourceKey, targetName = null) {
+  const target = targetName ? canonicalLootLabel(targetName) : '';
+  const targetKey = target ? lootKey(target) : '';
+  const transform = values => {
+    const result = [];
+    for (const value of parseLootItems(values)) {
+      const key = lootKey(value);
+      if (key === sourceKey) { if (target && !result.some(item => lootKey(item) === targetKey)) result.push(target); }
+      else if (!result.some(item => lootKey(item) === key)) result.push(value);
+    }
+    return result.sort(compareLootNames);
+  };
+  lootCatalog = transform(lootCatalog);
+  for (const [category, meta] of Object.entries(categoryMeta || {})) {
+    if (meta && Object.prototype.hasOwnProperty.call(meta, 'loot')) categoryMeta[category] = { ...meta, loot: transform(meta.loot) };
+  }
+  rawPoints = rawPoints.map(point => point && Object.prototype.hasOwnProperty.call(point, 'loot') ? { ...point, loot: transform(point.loot) } : point);
+  normalizeLootData({ markForPersist: true });
+}
+
+function persistLootInventoryChanges() {
+  saveLocalState();
+  buildCategories(rawPoints);
+  applyFiltersAndRender();
+}
+
+function openLootInventoryModal() {
+  if (!editorAuthorized) return;
+  const render = (query = '') => {
+    const entries = getLootInventoryEntries();
+    const filtered = entries.filter(entry => !query || lootKey(entry.name).includes(lootKey(query)));
+    const rows = filtered.map(entry => {
+      const targets = entries.filter(other => other.key !== entry.key).map(other => `<option value="${esc(other.name)}">${esc(other.name)}</option>`).join('');
+      return `<article class="lootInventoryRow" data-loot-key="${esc(entry.key)}"><div class="lootInventoryRow__main"><strong>${esc(entry.name)}</strong><small>${entry.points} меток${entry.categories.length ? ` · ${esc(entry.categories.join(', '))}` : ' · пока не используется'}</small><input class="field" data-loot-rename value="${esc(entry.name)}" maxlength="100" aria-label="Новое название для ${esc(entry.name)}" /></div><div class="lootInventoryRow__actions"><button class="btn btn--ghost" type="button" data-loot-action="rename">Переименовать</button><select class="field" data-loot-merge aria-label="Объединить с предметом">${targets}</select><button class="btn btn--ghost" type="button" data-loot-action="merge" ${entries.length < 2 ? 'disabled' : ''}>Объединить</button><button class="btn danger" type="button" data-loot-action="delete">Удалить</button></div></article>`;
+    }).join('');
+    $modalBody.innerHTML = `<div class="helpText">Всего названий: <b>${entries.length}</b>. Здесь собраны все ресурсы и предметы из общего списка, категорий и меток. Изменения применяются ко всей карте.</div><div class="formRow"><label for="lootInventorySearch">Поиск по названию</label><input id="lootInventorySearch" class="field" value="${esc(query)}" placeholder="Начните вводить название…" /></div><div class="lootInventoryList">${rows || `<div class="proposalEmpty">${entries.length ? 'По запросу ничего не найдено.' : 'Список пока пуст.'}</div>`}</div><div id="lootInventoryNotice" class="helpText" role="status"></div><div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>`;
+    document.getElementById('lootInventorySearch')?.addEventListener('input', event => { const value = event.target.value; const pos = event.target.selectionStart; render(value); const next = document.getElementById('lootInventorySearch'); next?.focus(); next?.setSelectionRange(pos, pos); });
+    $modalBody.querySelectorAll('.lootInventoryRow').forEach(row => {
+      row.querySelector('[data-loot-action=rename]')?.addEventListener('click', () => {
+        const oldKey = row.dataset.lootKey; const next = canonicalLootLabel(row.querySelector('[data-loot-rename]')?.value); if (!next) return;
+        const nextKey = lootKey(next);
+        if (nextKey !== oldKey && entries.some(item => item.key === nextKey)) { const notice = document.getElementById('lootInventoryNotice'); if (notice) notice.textContent = 'Такое название уже существует. Используй «Объединить», чтобы объединить записи.'; return; }
+        if (nextKey === oldKey) return; replaceLootEverywhere(oldKey, next); persistLootInventoryChanges(); render(next);
+      });
+      row.querySelector('[data-loot-action=merge]')?.addEventListener('click', () => {
+        const oldKey = row.dataset.lootKey; const target = row.querySelector('[data-loot-merge]')?.value; if (!target || !confirm(`Объединить «${entries.find(item => item.key === oldKey)?.name}» с «${target}»? Все упоминания будут заменены.`)) return;
+        replaceLootEverywhere(oldKey, target); persistLootInventoryChanges(); render(target);
+      });
+      row.querySelector('[data-loot-action=delete]')?.addEventListener('click', () => {
+        const entry = entries.find(item => item.key === row.dataset.lootKey); if (!entry || !confirm(`Удалить «${entry.name}» из общего списка и убрать его из всех категорий и меток?`)) return;
+        replaceLootEverywhere(entry.key); persistLootInventoryChanges(); render();
+      });
+    });
+  };
+  render();
+}
 function openAccountModal() {
   if (!currentUser) return openAuthModal("login");
   const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Просмотр карты";
@@ -4879,7 +4949,7 @@ function openAccountModal() {
     ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
-    ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
+    ${editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="openLootInventoryBtn">Список всех предметов и ресурсов</button><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
   document.getElementById("editProfileNicknameBtn")?.addEventListener("click", () => openNicknameModal(false));
@@ -4887,6 +4957,7 @@ function openAccountModal() {
   document.getElementById("playerProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("inbox"); });
   document.getElementById("registrationApprovalBtn")?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
   document.getElementById("registeredAccountsBtn")?.addEventListener("click", () => { void openEditorAccessModal("accounts"); });
+  document.getElementById("openLootInventoryBtn")?.addEventListener("click", openLootInventoryModal);
   document.getElementById("openChangeJournalBtn")?.addEventListener("click", openChangeJournalPanel);
   document.getElementById("authRefreshRole")?.addEventListener("click", async () => {
     await refreshCurrentUser(currentUser, false);
