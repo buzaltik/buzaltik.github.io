@@ -475,6 +475,7 @@ let cloudReady = false;
 let cloudSaveTimer = null;
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
+const cloudSaveWaiters = [];
 let lastCloudSaveError = "";
 let realtimeChannel = null;
 let realtimeUserId = null;
@@ -1208,10 +1209,10 @@ function scheduleCloudSave() {
 }
 
 async function saveCloudState() {
-  if (!supabaseClient || !cloudReady || !currentUser || !editorAuthorized) return;
+  if (!supabaseClient || !cloudReady || !currentUser || !editorAuthorized) return false;
   if (cloudSaveInFlight) {
     cloudSaveAgain = true;
-    return;
+    return new Promise(resolve => cloudSaveWaiters.push(resolve));
   }
   cloudSaveInFlight = true;
   try {
@@ -1251,7 +1252,12 @@ async function saveCloudState() {
     cloudSaveInFlight = false;
     if (cloudSaveAgain) {
       cloudSaveAgain = false;
-      void saveCloudState();
+      const queuedSave = saveCloudState();
+      queuedSave.then(result => {
+        for (const resolve of cloudSaveWaiters.splice(0)) resolve(result);
+      });
+    } else {
+      for (const resolve of cloudSaveWaiters.splice(0)) resolve(true);
     }
   }
 }
