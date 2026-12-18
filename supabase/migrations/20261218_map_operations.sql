@@ -87,7 +87,9 @@ begin
       end if;
       current_points := coalesce(current_payload->'points', '[]'::jsonb);
       select x.value into point_value from jsonb_array_elements(current_points) as x(value) where x.value->>'id' = point_id;
-      if point_value is null then raise exception 'Точка % больше не существует', point_id; end if;
+      if point_value is null then
+        raise exception 'MAP_POINT_MISSING_CONFLICT:%', point_id using errcode = '40001';
+      end if;
 
       for field_name in select jsonb_object_keys(op->'changes')
       loop
