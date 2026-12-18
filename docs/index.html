@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-18-18" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-18-19" />
 </head>
 <body>
   <div class="layout" inert>
@@ -81,6 +81,7 @@
           <button id="addFolderBtn" class="btn" type="button" title="Создать папку категорий">+ Создать папку</button>
           <button id="bulkRenamePointsBtn" class="btn" type="button" title="Изменить название сразу у всех точек с одинаковым названием">Переименовать точки</button>
           <button id="zonesManagerBtn" class="btn" type="button" hidden title="Создание и управление зонами карты">Зоны</button>
+          <label class="pointMoveToggle" title="Разрешить перетаскивание меток мышью"><input id="pointMoveToggle" type="checkbox" /><span class="pointMoveToggle__switch" aria-hidden="true"></span><span>Перемещение точек</span></label>
           <button id="uploadMapBtn" class="btn" type="button" title="Загрузить своё изображение карты">Фон карты</button>
           <button id="exportBtn" class="btn" type="button" title="Скачать данные точек в JSON">Экспорт</button>
           <button id="backupExportBtn" class="btn" type="button" title="Скачать файл map-data.json с точками и картинками для публикации">Файл для сайта</button>
@@ -182,6 +183,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-18-28"></script>
+  <script src="./app.js?v=2026-12-18-29"></script>
 </body>
 </html>
