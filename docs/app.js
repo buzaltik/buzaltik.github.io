@@ -1418,13 +1418,17 @@ function buildMapOperations(base, next) {
   for (const [id, point] of afterPoints) {
     const previous = beforePoints.get(id);
     if (!previous) { operations.push({ operation_id: crypto.randomUUID(), type: "point_add", point }); continue; }
-    const changes = {}, baseFields = {};
+    const changes = {}, baseFields = {}, basePresent = [], remove = [];
     for (const key of new Set([...Object.keys(previous), ...Object.keys(point)])) {
       if (key === "id" || JSON.stringify(previous[key]) === JSON.stringify(point[key])) continue;
-      changes[key] = Object.prototype.hasOwnProperty.call(point, key) ? point[key] : null;
-      baseFields[key] = Object.prototype.hasOwnProperty.call(previous, key) ? previous[key] : null;
+      const hasNext = Object.prototype.hasOwnProperty.call(point, key);
+      const hadBase = Object.prototype.hasOwnProperty.call(previous, key);
+      changes[key] = hasNext ? point[key] : null;
+      if (hadBase) basePresent.push(key);
+      if (!hasNext) remove.push(key);
+      if (hadBase) baseFields[key] = previous[key];
     }
-    if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "point_patch", point_id: id, base: baseFields, changes });
+    if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "point_patch", point_id: id, base: baseFields, base_present: basePresent, remove, changes });
   }
   for (const [id, point] of beforePoints) if (!afterPoints.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "point_delete", point_id: id, base_point: point });
   const sections = ["categoryOrder","categoryMeta","lootCatalog","categoryFolders","categoryFolderAssignments","mapBackground","changeLog"];
