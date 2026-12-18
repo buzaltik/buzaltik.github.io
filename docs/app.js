@@ -375,6 +375,8 @@ const $presetCollapseBtn = document.getElementById("presetCollapseBtn");
 const $presetApplyBtn = document.getElementById("presetApplyBtn");
 const $presetSaveBtn = document.getElementById("presetSaveBtn");
 const $presetDeleteBtn = document.getElementById("presetDeleteBtn");
+const $presetRenameBtn = document.getElementById("presetRenameBtn");
+const $presetInfo = document.getElementById("presetInfo");
 const $presetPanel = document.getElementById("presetPanel");
 const $helpButton = document.getElementById("helpButton");
 
@@ -605,16 +607,18 @@ $bulkRenamePointsBtn?.addEventListener("click", openBulkRenameModal);
 function renderCategoryPresets() {
   if (!$presetSelect) return;
   const selected = $presetSelect.value;
-  $presetSelect.innerHTML = `<option value="">Выберите набор меток</option>` + categoryPresets.map(preset =>
-    `<option value="${esc(preset.id)}">${esc(preset.name)}</option>`
+  $presetSelect.innerHTML = `<option value="">Выберите набор · ${categoryPresets.length}</option>` + categoryPresets.map(preset =>
+    `<option value="${esc(preset.id)}">${esc(preset.name)} · ${preset.categories.length} катег.</option>`
   ).join("");
   if (categoryPresets.some(preset => preset.id === selected)) $presetSelect.value = selected;
   const hasSelection = !!$presetSelect.value;
+  const selectedPreset = categoryPresets.find(item => item.id === $presetSelect.value);
   if ($presetApplyBtn) $presetApplyBtn.disabled = !hasSelection;
   if ($presetSaveBtn) $presetSaveBtn.disabled = !hasSelection;
   if ($presetDeleteBtn) $presetDeleteBtn.disabled = !hasSelection;
+  if ($presetRenameBtn) $presetRenameBtn.disabled = !hasSelection;
+  if ($presetInfo) $presetInfo.textContent = selectedPreset ? `${selectedPreset.categories.length} категорий в наборе` : categoryPresets.length ? "Выберите набор, чтобы применить или изменить его." : "Пока нет наборов. Нажмите +, чтобы создать первый.";
 }
-
 function saveCategoryPresets() {
   localStorage.setItem(STORAGE_PRESETS, JSON.stringify(categoryPresets));
 }
@@ -657,12 +661,25 @@ $presetNewBtn?.addEventListener("click", () => {
   $presetSelect.value = preset.id;
   renderCategoryPresets();
 });
+$presetRenameBtn?.addEventListener("click", () => {
+  if (!currentUser) return openAuthModal("signup");
+  const preset = categoryPresets.find(item => item.id === $presetSelect?.value);
+  if (!preset) return;
+  const name = prompt("Новое название набора", preset.name);
+  if (!name?.trim()) return;
+  preset.name = name.trim().slice(0, 48);
+  saveCategoryPresets();
+  renderCategoryPresets();
+  $presetSelect.value = preset.id;
+  renderCategoryPresets();
+});
 $presetSaveBtn?.addEventListener("click", () => {
   if (!currentUser) return openAuthModal("signup");
   const preset = categoryPresets.find(item => item.id === $presetSelect.value);
   if (!preset) return;
   preset.categories = currentEnabledCategoryIds();
   saveCategoryPresets();
+  renderCategoryPresets();
 });
 $presetDeleteBtn?.addEventListener("click", () => {
   if (!currentUser) return openAuthModal("signup");
@@ -2548,21 +2565,27 @@ function scheduleMarkerRender() {
 function getPointPopupHtml(point) {
   const category = point.category || "building";
   const title = point.name || getCategoryTitle(category) || category;
+  const categoryTitle = getCategoryTitle(category) || category;
   const description = getPointDescription(point).split(/\r?\n/).map(esc).join("<br>");
   const loot = getPointLoot(point);
-  const lootHtml = loot.length ? `<div class="popupLoot"><b>Добывается:</b> ${loot.map(esc).join(", ")}</div>` : "";
+  const lootHtml = loot.length ? `<section class="pointCard__loot"><div class="pointCard__sectionTitle">ДОБЫВАЕТСЯ</div><div class="pointCard__chips">${loot.map(item => `<span class="pointCard__chip">${esc(item)}</span>`).join("")}</div></section>` : "";
   const descriptionImage = point.descriptionImage ? (assetCache.get(point.descriptionImage) || point.descriptionImage) : "";
+  const updatedRaw = point.updatedAt || point.updated_at || point.modifiedAt || point.createdAt || point.created_at || "";
+  const updatedDate = updatedRaw ? new Date(updatedRaw) : null;
+  const updatedLabel = updatedDate && !Number.isNaN(updatedDate.getTime()) ? new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" }).format(updatedDate) : "";
   const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
   return `
-    <b>${esc(title)}</b>
-    ${description ? `<div class="popupDescription">${description}</div>` : ""}
-    ${lootHtml}
-    ${descriptionImage ? `<img class="popupDescriptionImage" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
-    ${isAdmin ? `<hr style="opacity:.2"><button data-edit-point="${esc(point.id)}" style="padding:6px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#fff;cursor:pointer;">Редактировать</button>` : ""}
-    ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Пожаловаться на метку</button></div>` : ""}
+    <article class="pointCard">
+      <header class="pointCard__header"><div class="pointCard__eyebrow">${esc(categoryTitle)}</div><h3 class="pointCard__title">${esc(title)}</h3></header>
+      ${descriptionImage ? `<img class="popupDescriptionImage pointCard__image" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
+      ${description ? `<section class="pointCard__description">${description}</section>` : ""}
+      ${lootHtml}
+      ${updatedLabel ? `<footer class="pointCard__meta">Обновлено: ${esc(updatedLabel)}</footer>` : ""}
+      ${isAdmin ? `<div class="popupProposalActions"><button data-edit-point="${esc(point.id)}" class="btn" type="button">Редактировать точку</button></div>` : ""}
+      ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Сообщить об ошибке</button></div>` : ""}
+    </article>
   `;
 }
-
 function openPointPopup(latlng, point) {
   activePointPopup = point;
   pointPopup.setLatLng(latlng);
