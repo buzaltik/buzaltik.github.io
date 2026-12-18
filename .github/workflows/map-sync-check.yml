@@ -1,0 +1,30 @@
+name: Map sync syntax checks
+
+on:
+  pull_request:
+    paths:
+      - "docs/app.js"
+      - "supabase/migrations/**"
+      - ".github/workflows/map-sync-check.yml"
+
+jobs:
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check application JavaScript syntax
+        run: node --check docs/app.js
+
+  migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check migration file exists and has transaction-safe RPC markers
+        run: |
+          test -s supabase/migrations/20261218_map_operations.sql
+          grep -q "create or replace function public.apply_map_operations" supabase/migrations/20261218_map_operations.sql
+          grep -q "for update" supabase/migrations/20261218_map_operations.sql
+          grep -q "map_applied_operations" supabase/migrations/20261218_map_operations.sql
