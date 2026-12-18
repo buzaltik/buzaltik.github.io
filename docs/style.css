@@ -872,14 +872,3 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   object-fit:contain!important;
 }
 
-/* AfterDark Snake arcade */
-.snakeGame{display:grid;gap:12px;color:#fff1e8}
-.snakeGame__intro{display:grid;gap:4px;text-align:center}.snakeGame__intro span{font-size:8px;letter-spacing:.2em;color:#ff9a54;font-weight:900}.snakeGame__intro strong{font-size:17px}
-.snakeGame__stats{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.snakeGame__stats>div{display:grid;gap:3px;padding:8px;border:1px solid #493027;border-radius:10px;background:#1b1411;text-align:center}.snakeGame__stats small{font-size:8px;color:#bca49a;letter-spacing:.12em}.snakeGame__stats b{font-size:16px;color:#ffd18a;font-variant-numeric:tabular-nums}
-.snakeCanvas{display:block;width:min(100%,480px);height:auto;aspect-ratio:1;margin:0 auto;border:1px solid #70402d;border-radius:13px;background:#100d0d;touch-action:none;box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.snakeMessage{min-height:18px;text-align:center;color:#ffb27e;font-size:11px;font-weight:750}.snakeControls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}.snakeControls .btn{min-width:100px}
-.snakeMobileControls{display:none;justify-items:center;gap:5px}.snakeMobileControls>div{display:flex;gap:5px}.snakeMobileControls button{width:42px;height:38px;border:1px solid #70402d;border-radius:9px;background:#241713;color:#ffd9c3;font-weight:900}
-.snakeGame__hint,.snakeGame__foot{color:#bca49a;text-align:center;font-size:9px;line-height:1.5}.snakeBoard{padding:11px;border:1px solid #493027;border-radius:12px;background:#17110f}.snakeBoard__title{display:flex;gap:7px;align-items:center;margin-bottom:8px;color:#ffd18a;font-size:11px;font-weight:900;letter-spacing:.1em}.snakeLeaderboard{display:grid;gap:5px}.snakeRankRow{display:grid;grid-template-columns:25px 1fr auto;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;background:#211713;font-size:10px}.snakeRankPlace{color:#ff9a54;font-weight:900}.snakeRankRow--first{background:linear-gradient(90deg,rgba(214,154,54,.18),rgba(232,90,44,.08));border:1px solid rgba(255,154,84,.2)}.snakeRankRow b{color:#ffd18a;font-variant-numeric:tabular-nums}.snakeEmpty{padding:12px;text-align:center;color:#bca49a;font-size:10px}
-.snakeGameTopButton{white-space:nowrap}.snakeGameTopButton span:first-child{margin-right:4px}
-@media(max-width:900px){.snakeGameTopButton{padding-inline:9px}.snakeGameTopButton span:last-child{display:none}}
-@media(max-width:600px){.snakeMobileControls{display:grid}.snakeGame__intro strong{font-size:14px}.snakeGame__stats>div{padding:7px 3px}.snakeGame__stats b{font-size:14px}}
