@@ -296,3 +296,28 @@ test("legacy unversioned queues are merged once during migration", () => {
   assert.equal(selected.legacy, true);
   assert.deepEqual(clone(selected.queue.map(operation => operation.operation_id).sort()), ["indexed", "local"]);
 });
+
+test("point ID collisions remap subsequent queued edits to the recovered local point", () => {
+  const remote = { points: [{ id: "shared-id", name: "Remote point" }] };
+  const queue = [
+    { operation_id: "add-local", type: "point_add", point: { id: "shared-id", name: "Local point", desc: "" } },
+    {
+      operation_id: "patch-local",
+      type: "point_patch",
+      point_id: "shared-id",
+      base_point: { id: "shared-id", name: "Local point", desc: "" },
+      base: { desc: "" },
+      base_present: ["desc"],
+      changes: { desc: "Local description" },
+      remove: []
+    }
+  ];
+  const rebased = rebaseQueuedMapOperations(remote, queue);
+  assert.equal(rebased[0].type, "point_add");
+  assert.notEqual(rebased[0].point.id, "shared-id");
+  assert.equal(rebased[1].point_id, rebased[0].point.id);
+  const merged = applyMapOperationsToPayload(remote, rebased);
+  assert.deepEqual(clone(merged.points.map(point => point.name).sort()), ["Local point", "Remote point"]);
+  const localPoint = merged.points.find(point => point.name === "Local point");
+  assert.equal(localPoint.desc, "Local description");
+});
