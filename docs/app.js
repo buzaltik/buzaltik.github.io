@@ -3264,9 +3264,24 @@ async function init() {
   let restoredOperationQueue = [];
   try {
     restoredOperationQueue = await hydrateMapOperationQueue();
+    const storedCloudBase = await readCloudSyncedPayload();
     cloudPayload = await fetchCloudMapState();
+
+    // On startup, compare the browser's persisted map with its last acknowledged
+    // cloud base. This recovers edits saved locally before an offline/failed
+    // upload could create the operation queue.
+    const recoveryBase = storedCloudBase || initialMapState || cloudPayload;
+    if (recoveryBase) {
+      const queuedProjection = applyMapOperationsToPayload(recoveryBase, restoredOperationQueue);
+      const unsavedOperations = buildMapOperations(queuedProjection, currentMapPayload());
+      if (unsavedOperations.length) {
+        restoredOperationQueue.push(...unsavedOperations);
+        await writeMapOperationQueue(restoredOperationQueue);
+      }
+    }
+
     if (cloudPayload) {
-      cloudSyncedPayload = JSON.parse(JSON.stringify(cloudPayload));
+      await writeCloudSyncedPayload(cloudPayload);
       const startupPayload = applyMapOperationsToPayload(cloudPayload, restoredOperationQueue);
       applyCloudMapPayload(startupPayload);
       recoveredLegacyCategoryConfig = pendingCategoryConfig
@@ -3279,6 +3294,10 @@ async function init() {
       setSyncStatus(restoredOperationQueue.length
         ? "Восстановлены несохранённые изменения — отправляю очередь…"
         : "Общая карта загружена");
+    } else {
+      // Keep the last acknowledged base (or the published baseline on first
+      // visit) available so the same local edits can be queued after reconnect.
+      if (recoveryBase) await writeCloudSyncedPayload(recoveryBase);
     }
   } catch (error) {
     console.warn("Не удалось загрузить общую карту или её изображения:", error);
