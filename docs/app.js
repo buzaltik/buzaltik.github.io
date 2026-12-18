@@ -1576,10 +1576,19 @@ async function receiveRealtimeMapState() {
   }
 
   cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
-  mapRevision = Number(mapRevision) || 0;
   const rebased = applyMapOperationsToPayload(payload, pending);
-  applyCloudMapPayload(rebased);
   await hydrateCloudAssets(rebased);
+
+  // The user may continue editing while network/assets are loading. Capture
+  // those edits too, instead of replacing them with an older async snapshot.
+  const latestLocalPayload = currentMapPayload();
+  const duringRebase = buildMapOperations(localPayload, latestLocalPayload);
+  if (duringRebase.length) {
+    pending = [...pending, ...duringRebase];
+    await writeMapOperationQueue(pending);
+  }
+  const finalLocalView = applyMapOperationsToPayload(rebased, duringRebase);
+  applyCloudMapPayload(finalLocalView);
   persistCloudPayloadLocally();
 }
 function persistCloudPayloadLocally() {
