@@ -203,7 +203,15 @@ jobs:
             echo "SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
           } >> "$GITHUB_ENV"
       - name: Test two real Auth users, granular writes, conflict handling, Storage and Realtime
-        run: node tests/supabase-local-smoke.mjs
+        run: |
+          node tests/supabase-local-smoke.mjs || {
+            echo "Local Supabase smoke test failed; collecting filtered service diagnostics."
+            docker ps -a --format '{{.Names}}' | grep -E 'realtime|db_' | while read -r container; do
+              echo "===== $container ====="
+              docker logs --tail 350 "$container" 2>&1 | grep -Ei 'error|warn|replication|publication|slot|postgres|tenant|subscribe|change' | tail -n 120 || true
+            done
+            exit 1
+          }
       - name: Stop temporary local Supabase stack
         if: always()
         run: |
