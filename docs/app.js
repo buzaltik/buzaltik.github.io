@@ -475,6 +475,7 @@ let editorAuthorized = false;
 let mapApproved = false;
 let mapAccessStatus = "pending";
 let guestContinuedThisSession = false;
+let guestAccessEnabled = true;
 let isAdmin = false;
 let cloudReady = false;
 let cloudSaveTimer = null;
@@ -3454,6 +3455,7 @@ map.on("zoomend resize", scheduleMarkerRender);
 map.on("moveend", scheduleMarkerRender);
 
 async function init() {
+  await refreshGuestAccessSetting();
   await initializeAuth();
   await loadRemoteCategoryConfig();
   let pendingCategoryConfig = null;
@@ -3910,6 +3912,35 @@ function updateAccountUI() {
   else if (editorAuthorized && !cloudSaveInFlight) setSyncStatus("У вас есть доступ к общей карте");
 }
 
+async function refreshGuestAccessSetting() {
+  if (!supabaseClient) return;
+  const { data, error } = await supabaseClient.from("map_site_settings")
+    .select("guest_access_enabled").eq("id", "main").maybeSingle();
+  if (error) { console.warn("Не удалось загрузить настройку гостевого доступа:", error.message); return; }
+  if (typeof data?.guest_access_enabled === "boolean") {
+    guestAccessEnabled = data.guest_access_enabled;
+    updateAuthGate();
+  }
+}
+
+async function toggleGuestAccess() {
+  if (currentRole !== "owner" || !currentUser || !supabaseClient) return;
+  const nextValue = !guestAccessEnabled;
+  const button = document.getElementById("guestAccessToggleBtn");
+  if (button) { button.disabled = true; button.textContent = "Сохраняю…"; }
+  const { error } = await supabaseClient.from("map_site_settings")
+    .update({ guest_access_enabled: nextValue, updated_at: new Date().toISOString(), updated_by: currentUser.id })
+    .eq("id", "main");
+  if (error) {
+    alert("Не удалось изменить гостевой доступ: " + error.message);
+    if (button) { button.disabled = false; button.textContent = guestAccessEnabled ? "Гостевой доступ: включён" : "Гостевой доступ: выключен"; }
+    return;
+  }
+  guestAccessEnabled = nextValue;
+  updateAuthGate();
+  if (button) { button.disabled = false; button.textContent = guestAccessEnabled ? "Гостевой доступ: включён" : "Гостевой доступ: выключен"; }
+}
+
 function updateAuthGate() {
   if (currentUser) {
     guestContinuedThisSession = false;
@@ -3918,6 +3949,7 @@ function updateAuthGate() {
   let guestContinued = guestContinuedThisSession;
   try { guestContinued ||= sessionStorage.getItem(STORAGE_GUEST_CONTINUE) === "1"; } catch {}
   const showWelcome = !currentUser && !guestContinued;
+  if ($authGateGuest) $authGateGuest.hidden = !guestAccessEnabled;
   if ($authGate) {
     $authGate.hidden = !showWelcome;
     $authGate.setAttribute("aria-hidden", String(!showWelcome));
@@ -4950,13 +4982,14 @@ function openAccountModal() {
     <div class="formActions"><button class="btn btn--ghost" type="button" id="editProfileNicknameBtn">${currentProfile?.nickname ? "Изменить никнейм" : "Указать никнейм"}</button></div>
     ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">${mapApproved ? "Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора." : "Карта доступна для просмотра. После подтверждения доступа владельцем вы сможете отправлять предложения и жалобы на метки. Личные пресеты доступны уже сейчас."}</div>` : ""}
     ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
-    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
+    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="guestAccessToggleBtn">${guestAccessEnabled ? "Гостевой доступ: включён" : "Гостевой доступ: выключен"}</button></div><div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
     ${editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="openLootInventoryBtn">Список всех предметов и ресурсов</button><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
   document.getElementById("editProfileNicknameBtn")?.addEventListener("click", () => openNicknameModal(false));
   document.getElementById("myProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("mine"); });
+  document.getElementById("guestAccessToggleBtn")?.addEventListener("click", () => { void toggleGuestAccess(); });
   document.getElementById("playerProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("inbox"); });
   document.getElementById("registrationApprovalBtn")?.addEventListener("click", () => { void openEditorAccessModal("registrations"); });
   document.getElementById("registeredAccountsBtn")?.addEventListener("click", () => { void openEditorAccessModal("accounts"); });
@@ -5055,7 +5088,7 @@ async function openEditorAccessModal(view = "registrations") {
     } else if (entry.role !== "owner") {
       action = `<button class="btn" type="button" data-grant-email="${esc(entry.email || "")}" ${editorAlreadyAssigned ? "disabled" : ""}>Выдать редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
     }
-    return `<div class="accessRow"><div><strong>${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
+    return `<div class="accessRow"><div><strong>${esc(entry.nickname || "Никнейм не указан")} · ${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
   }).join("");
   const modalTitle = view === "registrations" ? "Подтверждение регистрации" : "Зарегистрированные аккаунты";
   const modalHelp = view === "registrations"
@@ -5625,6 +5658,7 @@ $authGateBenefitsToggle?.addEventListener("click", () => {
   if ($authGateBenefits) $authGateBenefits.hidden = !expanded;
 });
 $undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
+window.addEventListener("focus", () => { void refreshGuestAccessSetting(); });
 window.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || event.shiftKey) return;
   const target = event.target;
