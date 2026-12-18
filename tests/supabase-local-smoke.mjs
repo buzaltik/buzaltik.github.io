@@ -44,7 +44,7 @@ assert.ifError(ownerRoleError);
 
 const { error: approvalError } = await admin
   .from("map_access_requests")
-  .insert({ user_id: editorId, status: "approved", reviewed_at: new Date().toISOString(), reviewed_by: ownerId });
+  .upsert({ user_id: editorId, status: "approved", reviewed_at: new Date().toISOString(), reviewed_by: ownerId });
 assert.ifError(approvalError);
 
 const { error: editorRoleError } = await admin
