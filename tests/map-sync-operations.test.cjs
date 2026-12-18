@@ -225,3 +225,17 @@ test("conflict resolution rebases map-background key presence onto the remote ba
   const merged = applyMapOperationsToPayload(remote, rebased);
   assert.equal(merged.mapBackground, null);
 });
+
+test("folder deletion also clears concurrent assignments to that folder", () => {
+  const payload = {
+    categoryFolders: [{ id: "f1", name: "One" }, { id: "f-del", name: "Delete" }],
+    categoryFolderAssignments: { medical: "f-del", food: "f1" }
+  };
+  const merged = applyMapOperationsToPayload(payload, [{
+    operation_id: "delete-folder",
+    type: "category_folder_delete",
+    folder_id: "f-del"
+  }]);
+  assert.deepEqual(clone(merged.categoryFolders), [{ id: "f1", name: "One" }]);
+  assert.deepEqual(clone(merged.categoryFolderAssignments), { food: "f1" });
+});
