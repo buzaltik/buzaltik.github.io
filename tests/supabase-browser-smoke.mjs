@@ -552,7 +552,25 @@ try {
   });
   await contributorPage.evaluate(() => renderProposalModal("mine"));
   const cancelProposalButton = contributorPage.locator(`[data-proposal-cancel="${cancellableProposal.id}"]`);
-  await cancelProposalButton.waitFor({ state: "visible", timeout: 10000 });
+  try {
+    await cancelProposalButton.waitFor({ state: "visible", timeout: 10000 });
+  } catch (error) {
+    const diagnostic = await contributorPage.evaluate(async proposalId => {
+      const rpc = await supabaseClient.rpc("list_map_proposals", { p_pending_only: false });
+      return {
+        currentUserId: currentUser?.id || null,
+        mapApproved,
+        currentRole,
+        activeProposalView,
+        modalTitle: document.getElementById("adminModalTitle")?.textContent || "",
+        modalText: document.getElementById("adminModalBody")?.innerText?.slice(0, 1800) || "",
+        rpcError: rpc.error?.message || null,
+        rpcProposal: rpc.data?.find(item => item.id === proposalId) || null,
+        rpcCount: rpc.data?.length || 0
+      };
+    }, cancellableProposal.id);
+    throw new Error(`Author cancellation button did not render: ${JSON.stringify(diagnostic)}; ${error.message}`);
+  }
   contributorPage.once("dialog", dialog => dialog.accept());
   await cancelProposalButton.click();
   await waitFor("the author's pending proposal to be deleted", async () => {
