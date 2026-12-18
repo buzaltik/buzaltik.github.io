@@ -127,3 +127,26 @@ test("conflict resolution can retain a local category property without replacing
   assert.deepEqual(clone(merged.categoryMeta.medical), { title: "Remote title", description: "My description" });
   assert.equal(rebased[0].base_values.description, "Other description");
 });
+
+test("category reorder preserves a concurrent new category", () => {
+  const base = { categoryOrder: ["a", "b"] };
+  const local = { categoryOrder: ["b", "local", "a"] };
+  const remote = { categoryOrder: ["a", "b", "remote"] };
+  const operations = buildMapOperations(base, local);
+  const reorder = operations.find(operation => operation.type === "category_order_reorder");
+  assert.deepEqual(clone(reorder.base_order), ["a", "b", "local"]);
+  assert.deepEqual(clone(reorder.order), ["b", "local", "a"]);
+  const merged = applyMapOperationsToPayload(remote, operations);
+  assert.deepEqual(clone(merged.categoryOrder), ["b", "local", "a", "remote"]);
+});
+
+test("folder reorder retains a separate folder added by another editor", () => {
+  const base = { categoryFolders: [{ id: "f1", name: "One" }, { id: "f2", name: "Two" }] };
+  const local = { categoryFolders: [{ id: "f2", name: "Two" }, { id: "fl", name: "Local" }, { id: "f1", name: "One" }] };
+  const remote = { categoryFolders: [{ id: "f1", name: "One" }, { id: "f2", name: "Two" }, { id: "fr", name: "Remote" }] };
+  const operations = buildMapOperations(base, local);
+  const reorder = operations.find(operation => operation.type === "category_folder_reorder");
+  assert.deepEqual(clone(reorder.base_order), ["f1", "f2", "fl"]);
+  const merged = applyMapOperationsToPayload(remote, operations);
+  assert.deepEqual(clone(merged.categoryFolders.map(folder => folder.id)), ["f2", "fl", "f1", "fr"]);
+});
