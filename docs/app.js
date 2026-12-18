@@ -3198,36 +3198,42 @@ function buildCategories(points) {
   renderCategoryPresets();
 }
 
+let markerMenuTypes = [];
+function getExistingMarkerTypes() {
+  const types = new Map();
+  for (const point of rawPoints) {
+    const category = point.category || "building";
+    if (category === "other") continue;
+    const name = String(point.name || getCategoryTitle(category)).trim();
+    const icon = point.markerIcon || categoryMeta?.[category]?.icon || "";
+    const loot = getPointLoot(point);
+    const key = JSON.stringify([category, name.toLocaleLowerCase("ru-RU"), icon, loot.map(lootKey)]);
+    if (!types.has(key)) types.set(key, { category, name, icon, loot, count: 0 });
+    types.get(key).count++;
+  }
+  return [...types.values()].sort((a, b) =>
+    getCategoryTitle(a.category).localeCompare(getCategoryTitle(b.category), "ru") ||
+    a.name.localeCompare(b.name, "ru")
+  );
+}
 function renderMarkerMenuCategories() {
   if (!$markerMenuCategories) return;
-  const cats = new Set([
-    ...(Array.isArray(categoryOrder) ? categoryOrder : []),
-    ...rawPoints.map(point => point.category || "building"),
-    ...Object.keys(categoryMeta || {})
-  ]);
-  cats.delete("other");
-  const ordered = [
-    ...(Array.isArray(categoryOrder) ? categoryOrder.filter(cat => cats.has(cat)) : []),
-    ...[...cats].filter(cat => !categoryOrder.includes(cat)).sort((a, b) => getCategoryTitle(a).localeCompare(getCategoryTitle(b), "ru"))
-  ];
-  const counts = new Map();
-  for (const point of rawPoints) counts.set(point.category || "building", (counts.get(point.category || "building") || 0) + 1);
-  const filtered = ordered.filter(cat => {
-    const query = markerMenuQuery;
-    return !query || norm(cat).includes(query) || norm(getCategoryTitle(cat)).includes(query);
-  });
-
-  $markerMenuCategories.innerHTML = filtered.map(cat => {
-    const iconPath = categoryMeta?.[cat]?.icon || "";
-    const iconUrl = iconPath ? (assetCache.get(iconPath) || iconPath) : "";
-    const color = hashColor(cat);
+  markerMenuTypes = getExistingMarkerTypes();
+  const query = markerMenuQuery;
+  const filtered = markerMenuTypes.filter(type =>
+    !query || norm(type.name).includes(query) || norm(getCategoryTitle(type.category)).includes(query) ||
+    norm(type.category).includes(query) || type.loot.some(item => norm(item).includes(query))
+  );
+  $markerMenuCategories.innerHTML = filtered.map(type => {
+    const iconUrl = type.icon ? (assetCache.get(type.icon) || type.icon) : "";
     const markerIcon = iconUrl
       ? `<span class="markerChoice__icon"><img src="${esc(iconUrl)}" alt=""></span>`
-      : `<span class="markerChoice__dot" style="--marker-color:${color}"></span>`;
-    return `<button class="markerChoice" type="button" role="menuitem" data-place-category="${esc(cat)}">
-      ${markerIcon}<span class="markerChoice__copy"><b>${esc(getCategoryTitle(cat))}</b><small>${counts.get(cat) || 0} меток</small></span><span class="markerChoice__plus">${markerMenuMode === "place" ? "+" : "→"}</span>
+      : `<span class="markerChoice__dot" style="--marker-color:${hashColor(type.category)}"></span>`;
+    const lootText = type.loot.length ? type.loot.join(", ") : "Добыча не указана";
+    return `<button class="markerChoice" type="button" role="menuitem" data-place-type="${markerMenuTypes.indexOf(type)}">
+      ${markerIcon}<span class="markerChoice__copy"><b>${esc(type.name)}</b><small>${esc(getCategoryTitle(type.category))} · ${type.count} шт. · ${esc(lootText)}</small></span><span class="markerChoice__plus">${markerMenuMode === "place" ? "+" : "→"}</span>
     </button>`;
-  }).join("") || `<div class="markerMenu__empty">Категории не найдены</div>`;
+  }).join("") || `<div class="markerMenu__empty">Типы меток не найдены</div>`;
 }
 
 function positionMarkerMenu(event) {
@@ -3263,9 +3269,9 @@ function openMarkerMenu(event) {
   pendingPoint = { x: event.latlng.lng, y: event.latlng.lat };
   markerMenuMode = isAdmin ? "place" : "propose";
   markerMenuQuery = "";
-  if ($markerMenuTitle) $markerMenuTitle.textContent = markerMenuMode === "place" ? "Выберите категорию" : "Предложить новую метку";
-  if ($markerMenuFoot) $markerMenuFoot.textContent = markerMenuMode === "place"
-    ? "Нажмите на категорию, чтобы поставить метку"
+  if ( $markerMenuTitle) $markerMenuTitle.textContent = markerMenuMode === "place" ? "Выберите тип метки" : "Предложить новую метку";
+  if ( $markerMenuFoot) $markerMenuFoot.textContent = markerMenuMode === "place"
+    ? "Ищите по названию метки, категории или добыче"
     : "Метка появится на карте только после одобрения владельцем";
   if ($markerMenuSearch) {
     $markerMenuSearch.hidden = false;
@@ -4483,7 +4489,7 @@ function startProposalMoveMode(draft) {
   });
 }
 
-function openProposalForm(kind, { point = null, coordinates = null, category = "", draft = null } = {}) {
+function openProposalForm(kind, { point = null, coordinates = null, category = "", draft = null, markerType = null } = {}) {
   if (!currentUser || !mapApproved || editorAuthorized) return;
   if (!currentProfile?.nickname) { openNicknameModal(true); return; }
   if (!["add", "edit", "report"].includes(kind)) return;
@@ -4500,7 +4506,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
     <div class="proposalFormHint">Ваше предложение увидит владелец карты. Оно не появится на общей карте, пока владелец его не одобрит.</div>
     ${kind === "edit" && currentImage ? `<div class="helpText">Текущая картинка описания останется, если вы не приложите новую.</div><img class="imagePreview" src="${esc(currentImage)}" alt="Текущая картинка метки">` : ""}
     ${isPointProposal ? `
-      <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(draft?.name ?? (kind === "edit" ? point.name : getCategoryTitle(defaultCategory)))}" placeholder="Например: Улей" required></div>
+      <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(draft?.name ?? (kind === "edit" ? point.name : (markerType?.name || getCategoryTitle(defaultCategory))))}" placeholder="Например: Улей" required></div>
       <div class="formRow"><label for="proposalCategory">Категория</label><select class="field" id="proposalCategory">${proposalCategoryOptions(defaultCategory)}</select></div>
       ${kind === "edit" ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : "Останется на текущем месте"}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕНЕСТИ</button></div>` : ""}
       ${kind === "edit" ? `<div class="formRow"><label for="proposalLootList">Что добывается?</label><label class="helpText" style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="proposalLootScope" type="checkbox" ${draft?.lootScope !== "category" ? "checked" : ""}> Предложить добычу для этой метки</label><div class="helpText" id="proposalLootScopeHint">Изменится список добычи только у выбранной метки.</div><div id="proposalLootEditor"><div class="lootChipList" id="proposalLootList"></div><div class="lootPickerControl"><div class="lootPickerEntry"><input class="field" id="proposalLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="proposalLootSuggestions" placeholder="Начните вводить название ресурса или предмета" /><div class="lootEntrySuggestions" id="proposalLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы и предметы" hidden></div></div><button class="btn lootAddButton" type="button" id="proposalLootAddBtn">+</button></div></div><div class="helpText">Владелец проверит и одобрит весь список.</div></div>` : ""}
@@ -4633,7 +4639,8 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
         category: selectedCategory,
         name: proposalKind === "category_loot" ? null : (name || null),
         description,
-        loot_items: kind === "edit" ? (proposalLootPicker?.getItems() || []) : null,
+        loot_items: kind === "edit" ? (proposalLootPicker?.getItems() || []) : (kind === "add" && markerType ? markerType.loot : null),
+        marker_icon: kind === "add" && markerType ? (markerType.icon || null) : null,
         attachment_path: attachmentPath
       });
       if (error) {
@@ -4881,6 +4888,8 @@ async function reviewMapProposal(proposal, status, button) {
           desc: proposal.description || "",
           category: proposal.category || "building",
           descriptionImage,
+          markerIcon: proposal.marker_icon || null,
+          loot: parseLootItems(proposal.loot_items || []),
           x: Number(proposal.x),
           y: Number(proposal.y)
         };
@@ -5242,13 +5251,14 @@ $markerMenuSearch?.addEventListener("input", event => {
   renderMarkerMenuCategories();
 });
 $markerMenuCategories?.addEventListener("click", event => {
-  const button = event.target.closest("button[data-place-category]");
+  const button = event.target.closest("button[data-place-type]");
   if (!button || !pendingPoint) return;
   const point = pendingPoint;
-  const category = button.getAttribute("data-place-category") || "building";
+  const markerType = markerMenuTypes[Number(button.getAttribute("data-place-type"))];
+  if (!markerType) return;
   closeMarkerMenu();
-  if (markerMenuMode === "place" && isAdmin) createPointAt(point.x, point.y, category);
-  else openProposalForm("add", { coordinates: point, category });
+  if (markerMenuMode === "place" && isAdmin) createPointAt(point.x, point.y, markerType.category, markerType);
+  else openProposalForm("add", { coordinates: point, category: markerType.category, markerType });
 });
 $pointMenuEdit?.addEventListener("click", () => {
   const pointId = pendingMarkerId;
@@ -5649,14 +5659,15 @@ function openPointEditor(pointId) {
   });
 }
 
-function createPointAt(x, y, category = "building") {
+function createPointAt(x, y, category = "building", markerType = null) {
   const p = {
     id: crypto.randomUUID(),
-    name: getCategoryTitle(category),
+    name: markerType?.name || getCategoryTitle(category),
     desc: "",
     category,
     descriptionImage: null,
-    markerIcon: null,
+    markerIcon: markerType?.icon || null,
+    loot: markerType?.loot ? parseLootItems(markerType.loot) : [],
     x: Number(x.toFixed(2)),
     y: Number(y.toFixed(2))
   };
