@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
         crossorigin="" />
-  <link rel="stylesheet" href="./style.css?v=2026-12-18-20" />
+  <link rel="stylesheet" href="./style.css?v=2026-12-18-44" />
 </head>
 <body>
   <div class="layout" inert>
@@ -94,8 +94,8 @@
         <div id="folderHelp" class="folderHelp" hidden>Перетащите категорию на папку. Стрелки у папки меняют её порядок.</div>
       </div>
 
-      <section id="presetPanel" class="presetPanel" aria-label="Мои пресеты категорий" hidden>
-        <div class="presetPanel__head"><div><span class="presetEyebrow">ПЕРСОНАЛЬНО</span><strong>Мои пресеты</strong></div><div class="presetPanel__headActions"><button id="presetNewBtn" class="iconBtn presetNewBtn" type="button" title="Сохранить выбранные метки как новый пресет">+</button><button id="presetCollapseBtn" class="iconBtn presetCollapseBtn" type="button" aria-expanded="true" title="Свернуть пресеты">⌃</button></div></div>
+      <section id="presetPanel" class="presetPanel presetPanel--collapsed" aria-label="Мои пресеты категорий" hidden>
+        <div class="presetPanel__head"><div><span class="presetEyebrow">ПЕРСОНАЛЬНО</span><strong>Мои пресеты</strong></div><div class="presetPanel__headActions"><button id="presetNewBtn" class="iconBtn presetNewBtn" type="button" title="Сохранить выбранные метки как новый пресет">+</button><button id="presetCollapseBtn" class="iconBtn presetCollapseBtn" type="button" aria-expanded="false" title="Развернуть пресеты">⌄</button></div></div>
         <div class="presetPanel__row"><select id="presetSelect" class="presetSelect"><option value="">Выберите набор меток</option></select><button id="presetApplyBtn" class="btn" type="button" disabled>Применить</button></div>
         <div class="presetPanel__actions"><button id="presetSaveBtn" class="btn btn--ghost" type="button" disabled>Сохранить текущий набор</button><button id="presetDeleteBtn" class="iconBtn" type="button" title="Удалить выбранный пресет" disabled>⌫</button></div>
       </section>
@@ -184,6 +184,6 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./supabase-config.js?v=2026-12-16-14"></script>
   <script src="./data.js?v=2026-12-16-14"></script>
-  <script src="./app.js?v=2026-12-18-43"></script>
+  <script src="./app.js?v=2026-12-18-44"></script>
 </body>
 </html>
