@@ -499,6 +499,54 @@ try {
     rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
   null, { timeout: 15000 });
 
+  // A registered user can suggest loot for the whole category, not just one point.
+  await contributorPage.evaluate(() => openProposalForm("edit", { point: rawPoints.find(item => item.id === "ci-point") }));
+  await contributorPage.locator("#proposalLootScope").uncheck();
+  await contributorPage.locator("#proposalLootInput").fill("Category flower");
+  await contributorPage.locator("#proposalLootAddBtn").click();
+  await contributorPage.locator("#proposalSubmitBtn").click();
+  const categoryLootProposal = await waitFor("category-wide loot proposal to be stored", async () => {
+    const { data, error } = await admin.from("map_proposals").select("id,kind,category,point_id,loot_items,status")
+      .eq("kind", "category_loot").eq("status", "pending").order("created_at", { ascending: false }).limit(5);
+    assert.ifError(error);
+    return data?.find(item => item.loot_items?.includes("Category flower")) || null;
+  });
+  assert.equal(categoryLootProposal.point_id, null);
+  assert.equal(categoryLootProposal.category, "medical");
+  await ownerPage.evaluate(() => renderProposalModal("inbox"));
+  const acceptCategoryLoot = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${categoryLootProposal.id}"]`);
+  await acceptCategoryLoot.waitFor({ state: "visible", timeout: 10000 });
+  ownerPage.once("dialog", dialog => dialog.accept());
+  await acceptCategoryLoot.click();
+  const categoryLootState = await waitFor("category loot to be applied to category metadata", async () => {
+    const state = await readMapState();
+    return state.payload.categoryMeta?.medical?.loot?.includes("Category flower") ? state : null;
+  });
+  assert.ok(categoryLootState.payload.categoryMeta.medical.loot.includes("Category flower"));
+
+  // The author can withdraw their own pending proposal and submit a replacement.
+  await contributorPage.evaluate(() => openProposalForm("edit", { point: rawPoints.find(item => item.id === "ci-point") }));
+  await contributorPage.locator("#proposalLootInput").fill("Typo resource");
+  await contributorPage.locator("#proposalLootAddBtn").click();
+  await contributorPage.locator("#proposalSubmitBtn").click();
+  const cancellableProposal = await waitFor("a new pending point proposal to be stored", async () => {
+    const { data, error } = await admin.from("map_proposals").select("id").eq("kind", "edit").eq("status", "pending")
+      .eq("user_id", contributorId).order("created_at", { ascending: false }).limit(5);
+    assert.ifError(error);
+    return data?.[0] || null;
+  });
+  await contributorPage.evaluate(() => renderProposalModal("mine"));
+  const cancelProposalButton = contributorPage.locator(`[data-proposal-cancel="${cancellableProposal.id}"]`);
+  await cancelProposalButton.waitFor({ state: "visible", timeout: 10000 });
+  contributorPage.once("dialog", dialog => dialog.accept());
+  await cancelProposalButton.click();
+  await waitFor("the author's pending proposal to be deleted", async () => {
+    const { data, error } = await admin.from("map_proposals").select("id").eq("id", cancellableProposal.id);
+    assert.ifError(error);
+    return data.length === 0;
+  });
+
+
   // Also exercise a true same-field collision through the actual editor UI.
   // One editor must retain its local operation and be offered an explicit
   // resolution instead of silently overwriting the first accepted write.
@@ -644,6 +692,24 @@ try {
   await ownerPage.evaluate(() => openEditorAccessModal("accounts"));
   await ownerPage.locator(".accessList").waitFor({ state: "visible", timeout: 10000 });
   assert.match(await ownerPage.locator(".accessList").innerText(), new RegExp(updatedContributorNickname));
+
+  // An editor can force-update a registered user's nickname from the account list.
+  await editorPage.evaluate(() => openAccountModal());
+  await editorPage.locator("#registeredAccountsBtn").click();
+  const forceNicknameButton = editorPage.locator(`[data-force-nickname="${contributorEmail}"]`);
+  await forceNicknameButton.waitFor({ state: "visible", timeout: 10000 });
+  const forcedNickname = `Forced${runId.slice(0, 8)}`;
+  editorPage.once("dialog", dialog => dialog.accept(forcedNickname));
+  await forceNicknameButton.click();
+  await editorPage.waitForFunction(async ({ email, nickname }) => {
+    const { data, error } = await supabaseClient.rpc("list_registered_map_users");
+    if (error) return false;
+    return data.find(user => user.email === email)?.nickname === nickname;
+  }, { email: contributorEmail, nickname: forcedNickname }, { timeout: 15000 });
+  const forcedProfile = await admin.from("map_profiles").select("nickname").eq("user_id", contributorId).single();
+  assert.ifError(forcedProfile.error);
+  assert.equal(forcedProfile.data.nickname, forcedNickname);
+
 
   const refreshResult = await ownerPage.evaluate(async () => {
     const activeUser = currentUser;
