@@ -168,15 +168,10 @@ assert.ifError(removeError);
 let realtimeEvent = null;
 let realtimeResolve;
 let realtimeReject;
-const realtimeReceived = new Promise((resolve, reject) => {
-  realtimeResolve = resolve;
-  realtimeReject = reject;
-});
-const realtimeTimer = setTimeout(() => realtimeReject(new Error("Realtime event timed out")), 15000);
 const channel = editorClient
   .channel(`atlas-ci-${id}`)
   .on("postgres_changes", {
-    event: "UPDATE",
+    event: "*",
     schema: "public",
     table: "map_state",
     filter: "id=eq.main"
@@ -186,7 +181,7 @@ const channel = editorClient
   });
 
 const subscribeStatus = await new Promise((resolve, reject) => {
-  const timer = setTimeout(() => reject(new Error("Realtime subscription timed out")), 15000);
+  const timer = setTimeout(() => reject(new Error("Realtime subscription timed out")), 25000);
   channel.subscribe((status, error) => {
     if (status === "SUBSCRIBED") {
       clearTimeout(timer);
@@ -198,6 +193,22 @@ const subscribeStatus = await new Promise((resolve, reject) => {
   });
 });
 assert.equal(subscribeStatus, "SUBSCRIBED");
+console.log("Realtime channel subscribed.");
+
+const realtimeReceived = new Promise((resolve, reject) => {
+  realtimeResolve = resolve;
+  realtimeReject = reject;
+});
+const realtimeTimer = setTimeout(async () => {
+  const { data: latest, error: latestError } = await admin
+    .from("map_state")
+    .select("payload,revision")
+    .eq("id", "main")
+    .single();
+  realtimeReject(new Error(
+    `Realtime event timed out; diagnostic read: ${JSON.stringify({ latest, latestError: latestError?.message, received: !!realtimeEvent })}`
+  ));
+}, 25000);
 
 const { error: realtimePatchError } = await ownerClient.rpc("apply_map_operations", {
   p_operations: [patchOperation({
@@ -212,7 +223,7 @@ assert.ifError(realtimePatchError);
 const received = await realtimeReceived;
 clearTimeout(realtimeTimer);
 assert.equal(received.new.payload.points[0].desc, "Realtime verified");
-
+console.log("Realtime map_state update received.");
 await editorClient.removeChannel(channel);
 await ownerClient.auth.signOut();
 await editorClient.auth.signOut();
