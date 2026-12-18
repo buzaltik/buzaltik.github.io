@@ -1885,7 +1885,6 @@ map.on("zoomanim", event => {
 const pointPopup = L.popup({
   maxWidth: Math.min(540, Math.floor(window.innerWidth * 0.82)),
   minWidth: 140,
-  maxHeight: Math.floor(window.innerHeight * 0.78),
   autoPan: true,
   keepInView: true
 });
