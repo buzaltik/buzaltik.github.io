@@ -441,3 +441,19 @@ button{color:inherit}
 .buzmapZoomMotion{display:flex;flex-direction:column}
 .buzmapZoomMotion__button{border-bottom:1px solid rgba(202,174,255,.1)}
 .buzmapZoomMotion__button:last-child{border-bottom:0}
+
+
+/* Contributor leaderboard and public nickname */
+.contributorTopButton{white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.contributorTopButton>span:first-child{font-size:15px}
+.contributorIntro{color:var(--muted);font-size:13px;line-height:1.5;margin-bottom:12px}
+.contributorList{display:grid;gap:7px}
+.contributorRow{display:flex;align-items:center;gap:12px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.025)}
+.contributorRow--self{border-color:rgba(214,154,54,.65);background:rgba(214,154,54,.08)}
+.contributorRank{width:28px;flex:0 0 28px;text-align:center;font-weight:800}
+.contributorIdentity{display:flex;flex:1;min-width:0;flex-direction:column;gap:2px}
+.contributorIdentity strong{overflow-wrap:anywhere}
+.contributorIdentity span{font-size:11px;color:var(--accent,#d69a36)}
+.contributorScore{font-variant-numeric:tabular-nums;min-width:28px;text-align:right}
+.contributorFootnote{margin-top:14px}
+@media(max-width:640px){.contributorTopButton{padding-inline:9px;font-size:11px}.contributorTopButton>span:first-child{display:none}}
