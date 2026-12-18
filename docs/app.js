@@ -1210,13 +1210,13 @@ async function saveCloudState() {
     lastCloudSaveError = "";
     const hasPendingImages = dirtyAssetKeys.size > 0;
     if (hasPendingImages) {
-      setPointImageUploadStatus("Загружаю изображение в облако…", false);
+      setPointImageUploadStatus("Загружаю изображение в облако…", "working");
       setSyncStatus("Загружаю изображение в облако…");
     } else {
       setSyncStatus("Сохраняю общую карту…");
     }
     await uploadPendingAssets();
-    if (hasPendingImages) setPointImageUploadStatus("Изображение загружено. Сохраняю метку…", false);
+    if (hasPendingImages) setPointImageUploadStatus("Изображение загружено. Сохраняю метку…", "done");
     setSyncStatus("Сохраняю изменения общей карты…");
     const payload = currentMapPayload();
     const pendingConfigId = readPendingCategoryConfig()?.id || null;
@@ -1236,7 +1236,7 @@ async function saveCloudState() {
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
     lastCloudSaveError = String(error?.message || error || "Неизвестная ошибка");
-    setPointImageUploadStatus(`Ошибка загрузки/сохранения: ${lastCloudSaveError}`, true);
+    setPointImageUploadStatus(`Ошибка загрузки/сохранения: ${lastCloudSaveError}`, "error");
     setSyncStatus(`Ошибка сохранения: ${lastCloudSaveError}`, true);
     return false;
   } finally {
@@ -4169,6 +4169,7 @@ function openPointEditor(pointId) {
       <label>Картинка в карточке точки</label>
       <input class="field" id="pDescriptionImageFile" type="file" accept="image/*" />
       <div class="fileHelp" id="pDescriptionImageStatus">${currentDescriptionImage ? "Картинка описания уже выбрана. Можно заменить или убрать её." : "Выберите изображение: оно появится в карточке при нажатии на метку."}</div>
+      <div class="imageUploadProgress" id="pDescriptionImageStatusProgress" hidden><span></span></div>
       ${currentDescriptionImage ? `<img class="imagePreview" src="${esc(assetCache.get(currentDescriptionImage) || currentDescriptionImage)}" alt="Текущая картинка описания" />` : ""}
       <button class="btn btn--ghost" type="button" id="pDescriptionImageClearBtn">Убрать картинку описания</button>
     </div>
@@ -4193,6 +4194,7 @@ function openPointEditor(pointId) {
       <label>Индивидуальная иконка на карте</label>
       <input class="field" id="pMarkerIconFile" type="file" accept="image/*" />
       <div class="fileHelp" id="pMarkerIconStatus">${currentMarkerIcon ? "Для этой метки выбрана отдельная иконка. Можно заменить её или вернуть иконку категории." : `Используется иконка категории «${esc(getCategoryTitle(p.category))}». Загрузите отдельную картинку, если для этой метки нужна своя.`}</div>
+      <div class="imageUploadProgress" id="pMarkerIconStatusProgress" hidden><span></span></div>
       ${currentMarkerIcon ? `<img id="pMarkerIconPreview" class="imagePreview" src="${esc(assetCache.get(currentMarkerIcon) || currentMarkerIcon)}" alt="Индивидуальная иконка метки" />` : ""}
       <button class="btn btn--ghost" type="button" id="pMarkerIconClearBtn">Использовать иконку категории</button>
     </div>
