@@ -857,3 +857,17 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .leaflet-popup-content{min-width:180px!important}
 .leaflet-popup-content .pointCard{min-width:190px!important}
 @media(max-width:600px){.leaflet-popup-content{min-width:165px!important}.leaflet-popup-content .pointCard{min-width:165px!important}}
+
+/* Point popup grows to fit its content; no inner vertical scrolling. */
+.leaflet-popup-content{
+  max-height:none!important;
+  overflow-y:visible!important;
+  overflow-x:hidden!important;
+  scrollbar-width:none!important;
+}
+.leaflet-popup-content::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+.leaflet-popup-content .pointCard__image{
+  max-height:none!important;
+  height:auto!important;
+  object-fit:contain!important;
+}
