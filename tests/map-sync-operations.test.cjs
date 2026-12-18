@@ -124,8 +124,8 @@ test("point editor applies only fields changed in the open form onto the latest 
 });
 
 test("point editor detects a same-field Realtime conflict instead of silently overwriting it", () => {
-  const initial = { id: "p1", desc: "Before" };
-  const latest = { id: "p1", desc: "Remote description" };
+  const initial = { id: "p1", desc: "Before", category: "building", name: "" };
+  const latest = { id: "p1", desc: "Remote description", category: "building", name: "" };
   const result = mergePointEditorDraft(latest, initial, {
     name: "", desc: "My description", category: "building",
     descriptionImage: null, markerIcon: null, loot: []
