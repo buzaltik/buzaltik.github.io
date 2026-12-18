@@ -1277,8 +1277,10 @@ function scheduleCloudSave() {
   clearTimeout(cloudSaveTimer);
   cloudSaveTimer = setTimeout(() => {
     cloudSaveTimer = null;
-    void saveCloudState();
-  }, 650);
+    globalSaveProgressValue = 0;
+    showGlobalSaveProgress("working", "Сохраняем изменения карты…");
+    void saveCloudState().then(finishGlobalSaveProgress);
+  }, 300);
 }
 
 async function saveCloudState() {
@@ -1288,7 +1290,20 @@ async function saveCloudState() {
     return new Promise(resolve => cloudSaveWaiters.push(resolve));
   }
   cloudSaveInFlight = true;
-  let saveResult = false;
+  let finalResult = false;
+  try {
+    do {
+      cloudSaveAgain = false;
+      finalResult = await saveCloudStateOnce();
+    } while (cloudSaveAgain && finalResult);
+    return finalResult;
+  } finally {
+    cloudSaveInFlight = false;
+    for (const resolve of cloudSaveWaiters.splice(0)) resolve(finalResult);
+  }
+}
+
+async function saveCloudStateOnce() {
   try {
     lastCloudSaveError = "";
     const hasPendingImages = dirtyAssetKeys.size > 0;
@@ -1315,7 +1330,6 @@ async function saveCloudState() {
     }
     lootCatalogNeedsPersist = false;
     setSyncStatus("Общая карта сохранена");
-    saveResult = true;
     return true;
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
@@ -1323,14 +1337,6 @@ async function saveCloudState() {
     setPointImageUploadStatus(`Ошибка загрузки/сохранения: ${lastCloudSaveError}`, "error");
     setSyncStatus(`Ошибка сохранения: ${lastCloudSaveError}`, true);
     return false;
-  } finally {
-    cloudSaveInFlight = false;
-    if (cloudSaveAgain) {
-      cloudSaveAgain = false;
-      void saveCloudState();
-    } else {
-      for (const resolve of cloudSaveWaiters.splice(0)) resolve(saveResult);
-    }
   }
 }
 
