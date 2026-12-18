@@ -1,6 +1,14 @@
 name: Map sync syntax checks
 
 on:
+  push:
+    branches:
+      - "feature/operation-based-map-sync-v2"
+    paths:
+      - "docs/app.js"
+      - "supabase/migrations/**"
+      - "tests/**"
+      - ".github/workflows/map-sync-check.yml"
   pull_request:
     paths:
       - "docs/app.js"
@@ -17,6 +25,8 @@ jobs:
           node-version: "22"
       - name: Check application JavaScript syntax
         run: node --check docs/app.js
+      - name: Run synchronization unit tests
+        run: node --test tests/map-sync-operations.test.cjs
 
   migration:
     runs-on: ubuntu-latest
