@@ -34,7 +34,7 @@ const originalSupabaseConfig = await readFile(configPath, "utf8");
 await writeFile(configPath, `window.PUTEVOY_SUPABASE = ${JSON.stringify({
   url: apiUrl,
   publishableKey: anonKey
-})};\\n`);
+})};\n`);
 const supabaseUmdPath = resolve(process.cwd(), "node_modules/@supabase/supabase-js/dist/umd/supabase.js");
 const supabaseUmd = await readFile(supabaseUmdPath, "utf8");
 const cdnSupabaseTag = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>';
