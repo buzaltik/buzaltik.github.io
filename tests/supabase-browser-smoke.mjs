@@ -15,8 +15,10 @@ const runId = randomUUID();
 const password = `Atlas-E2E-${randomUUID()}-aA9!`;
 const ownerEmail = `atlas-browser-owner-${runId}@example.test`;
 const editorEmail = `atlas-browser-editor-${runId}@example.test`;
+const contributorEmail = `atlas-browser-contributor-${runId}@example.test`;
 const ownerNickname = `Owner${runId.slice(0, 8)}`;
 const editorNickname = `Editor${runId.slice(0, 8)}`;
+const contributorNickname = `Contributor${runId.slice(0, 8)}`;
 
 const admin = createClient(apiUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false }
@@ -80,8 +82,10 @@ const server = createServer(async (req, res) => {
 let browser;
 let ownerId;
 let editorId;
+let contributorId;
 let ownerPage;
 let editorPage;
+let contributorPage;
 
 async function createConfirmedUser(email) {
   const { data, error } = await admin.auth.admin.createUser({
@@ -179,6 +183,22 @@ async function signInAsEditor(page, userId, email, expectAdmin = false) {
   }
 }
 
+async function signInAsRegisteredUser(page, userId, email) {
+  await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
+  await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
+  await page.locator("#authGateLogin").click();
+  await page.locator("#authEmail").fill(email);
+  await page.locator("#authPassword").fill(password);
+  await page.locator("#authSubmit").click();
+  await page.waitForFunction(expectedId => (
+    typeof currentUser !== "undefined"
+    && currentUser?.id === expectedId
+    && mapApproved === true
+    && editorAuthorized === false
+    && cloudReady === true
+  ), userId, { timeout: 30000 });
+}
+
 async function editMapField(page, field, value) {
   return page.evaluate(async ({ field, value }) => {
     if (!editorAuthorized || !isAdmin || !cloudReady) {
@@ -204,9 +224,10 @@ async function readBrowserPoint(page) {
 try {
   const userIds = await Promise.all([
     createConfirmedUser(ownerEmail),
-    createConfirmedUser(editorEmail)
+    createConfirmedUser(editorEmail),
+    createConfirmedUser(contributorEmail)
   ]);
-  [ownerId, editorId] = userIds;
+  [ownerId, editorId, contributorId] = userIds;
 
   const { error: ownerRoleError } = await admin
     .from("map_editors")
@@ -228,9 +249,20 @@ try {
     .insert({ user_id: editorId, role: "editor" });
   assert.ifError(editorRoleError);
 
+  const { error: contributorApprovalError } = await admin
+    .from("map_access_requests")
+    .upsert({
+      user_id: contributorId,
+      status: "approved",
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: ownerId
+    });
+  assert.ifError(contributorApprovalError);
+
   const { error: profilesError } = await admin.from("map_profiles").upsert([
     { user_id: ownerId, nickname: ownerNickname },
-    { user_id: editorId, nickname: editorNickname }
+    { user_id: editorId, nickname: editorNickname },
+    { user_id: contributorId, nickname: contributorNickname }
   ], { onConflict: "user_id" });
   assert.ifError(profilesError);
 
@@ -277,16 +309,20 @@ try {
   browser = await chromium.launch({ headless: true });
   const ownerContext = await browser.newContext();
   const editorContext = await browser.newContext();
+  const contributorContext = await browser.newContext();
   ownerPage = await ownerContext.newPage();
   editorPage = await editorContext.newPage();
+  contributorPage = await contributorContext.newPage();
 
   const pageErrors = [];
   ownerPage.on("pageerror", error => pageErrors.push(`owner: ${error.message}`));
   editorPage.on("pageerror", error => pageErrors.push(`editor: ${error.message}`));
+  contributorPage.on("pageerror", error => pageErrors.push(`contributor: ${error.message}`));
 
   await Promise.all([
     signInAsEditor(ownerPage, ownerId, ownerEmail, true),
-    signInAsEditor(editorPage, editorId, editorEmail, false)
+    signInAsEditor(editorPage, editorId, editorEmail, false),
+    signInAsRegisteredUser(contributorPage, contributorId, contributorEmail)
   ]);
 
   await Promise.all([
@@ -377,12 +413,12 @@ try {
 
   // Registered users may suggest a loot item for an existing point.
   // The suggestion must remain a proposal until the owner explicitly approves it.
-  await editorPage.evaluate(() => {
+  await contributorPage.evaluate(() => {
     const point = rawPoints.find(item => item.id === "ci-point");
     openProposalForm("loot", { point });
   });
-  await editorPage.locator("#proposalName").fill("Browser suggested ore");
-  await editorPage.locator("#proposalSubmitBtn").click();
+  await contributorPage.locator("#proposalName").fill("Browser suggested ore");
+  await contributorPage.locator("#proposalSubmitBtn").click();
   const lootProposal = await waitFor("the registered user's loot proposal to be stored", async () => {
     const { data, error } = await admin.from("map_proposals")
       .select("id,kind,point_id,name,status")
@@ -410,7 +446,7 @@ try {
       : null;
   }, 20000);
   assert.ok(lootApprovedState.payload.points[0].loot.includes("Browser suggested ore"));
-  await editorPage.waitForFunction(() =>
+  await contributorPage.waitForFunction(() =>
     rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
   null, { timeout: 15000 });
 
