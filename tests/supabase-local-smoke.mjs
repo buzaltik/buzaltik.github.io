@@ -1,0 +1,222 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+
+const apiUrl = process.env.API_URL;
+const anonKey = process.env.ANON_KEY;
+const serviceRoleKey = process.env.SERVICE_ROLE_KEY;
+
+assert.ok(apiUrl && anonKey && serviceRoleKey, "Supabase local API environment is incomplete");
+
+const id = randomUUID();
+const password = `Atlas-CI-${randomUUID()}-aA9!`;
+const ownerEmail = `atlas-owner-${id}@example.test`;
+const editorEmail = `atlas-editor-${id}@example.test`;
+
+const admin = createClient(apiUrl, serviceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false }
+});
+const ownerClient = createClient(apiUrl, anonKey, {
+  auth: { autoRefreshToken: false, persistSession: false }
+});
+const editorClient = createClient(apiUrl, anonKey, {
+  auth: { autoRefreshToken: false, persistSession: false }
+});
+
+async function createConfirmedUser(email) {
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true
+  });
+  assert.ifError(error);
+  assert.ok(data.user?.id, `Auth did not create ${email}`);
+  return data.user.id;
+}
+
+const ownerId = await createConfirmedUser(ownerEmail);
+const editorId = await createConfirmedUser(editorEmail);
+
+const { error: ownerRoleError } = await admin
+  .from("map_editors")
+  .insert({ user_id: ownerId, role: "owner" });
+assert.ifError(ownerRoleError);
+
+const { error: approvalError } = await admin
+  .from("map_access_requests")
+  .insert({ user_id: editorId, status: "approved", reviewed_at: new Date().toISOString(), reviewed_by: ownerId });
+assert.ifError(approvalError);
+
+const { error: editorRoleError } = await admin
+  .from("map_editors")
+  .insert({ user_id: editorId, role: "editor" });
+assert.ifError(editorRoleError);
+
+const initialPayload = {
+  format: "putevoy-atlas-state-v1",
+  points: [{
+    id: "ci-point",
+    name: "Base name",
+    desc: "Base description",
+    category: "medical",
+    x: 10,
+    y: 20,
+    loot: []
+  }],
+  categoryOrder: ["medical"],
+  categoryMeta: {},
+  lootCatalog: [],
+  categoryFolders: [],
+  categoryFolderAssignments: {},
+  changeLog: []
+};
+
+const { error: stateError } = await admin.from("map_state").upsert({
+  id: "main",
+  payload: initialPayload,
+  revision: 1
+});
+assert.ifError(stateError);
+
+for (const [client, email] of [[ownerClient, ownerEmail], [editorClient, editorEmail]]) {
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  assert.ifError(error);
+  assert.ok(data.session?.access_token, `Auth sign-in failed for ${email}`);
+}
+
+function patchOperation({ operationId, field, base, value }) {
+  return {
+    operation_id: operationId,
+    type: "point_patch",
+    point_id: "ci-point",
+    base: { [field]: base },
+    base_present: [field],
+    changes: { [field]: value },
+    remove: []
+  };
+}
+
+const { data: ownerPatch, error: ownerPatchError } = await ownerClient.rpc("apply_map_operations", {
+  p_operations: [patchOperation({
+    operationId: randomUUID(),
+    field: "name",
+    base: "Base name",
+    value: "Owner edit"
+  })]
+});
+assert.ifError(ownerPatchError);
+assert.equal(ownerPatch?.ok, true, "Owner operation was not accepted");
+
+const { data: editorPatch, error: editorPatchError } = await editorClient.rpc("apply_map_operations", {
+  p_operations: [patchOperation({
+    operationId: randomUUID(),
+    field: "desc",
+    base: "Base description",
+    value: "Editor edit"
+  })]
+});
+assert.ifError(editorPatchError);
+assert.equal(editorPatch?.ok, true, "Editor's independent field operation was not accepted");
+
+const { data: savedState, error: readError } = await admin
+  .from("map_state")
+  .select("payload,revision")
+  .eq("id", "main")
+  .single();
+assert.ifError(readError);
+assert.equal(savedState.payload.points[0].name, "Owner edit");
+assert.equal(savedState.payload.points[0].desc, "Editor edit");
+assert.equal(savedState.revision, 3, "Each accepted batch must increment revision");
+
+const { error: conflictError } = await editorClient.rpc("apply_map_operations", {
+  p_operations: [patchOperation({
+    operationId: randomUUID(),
+    field: "name",
+    base: "Base name",
+    value: "Conflicting editor value"
+  })]
+});
+assert.ok(conflictError, "A stale same-field write unexpectedly succeeded");
+
+const { data: afterConflict, error: afterConflictError } = await admin
+  .from("map_state")
+  .select("payload,revision")
+  .eq("id", "main")
+  .single();
+assert.ifError(afterConflictError);
+assert.equal(afterConflict.payload.points[0].name, "Owner edit", "A conflicting writer overwrote the accepted value");
+assert.equal(afterConflict.revision, 3, "A rejected operation must not increment revision");
+
+const storagePath = `ci-smoke/${id}.png`;
+const onePixelPng = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=",
+  "base64"
+);
+const { error: uploadError } = await editorClient.storage
+  .from("map-assets")
+  .upload(storagePath, onePixelPng, { contentType: "image/png" });
+assert.ifError(uploadError);
+
+const { data: publicUrlData } = editorClient.storage.from("map-assets").getPublicUrl(storagePath);
+const imageResponse = await fetch(publicUrlData.publicUrl);
+assert.equal(imageResponse.status, 200, "Uploaded map asset was not publicly readable");
+await imageResponse.arrayBuffer();
+
+const { error: removeError } = await editorClient.storage.from("map-assets").remove([storagePath]);
+assert.ifError(removeError);
+
+let realtimeEvent = null;
+let realtimeResolve;
+let realtimeReject;
+const realtimeReceived = new Promise((resolve, reject) => {
+  realtimeResolve = resolve;
+  realtimeReject = reject;
+});
+const realtimeTimer = setTimeout(() => realtimeReject(new Error("Realtime event timed out")), 15000);
+const channel = editorClient
+  .channel(`atlas-ci-${id}`)
+  .on("postgres_changes", {
+    event: "UPDATE",
+    schema: "public",
+    table: "map_state",
+    filter: "id=eq.main"
+  }, payload => {
+    realtimeEvent = payload;
+    realtimeResolve(payload);
+  });
+
+const subscribeStatus = await new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("Realtime subscription timed out")), 15000);
+  channel.subscribe((status, error) => {
+    if (status === "SUBSCRIBED") {
+      clearTimeout(timer);
+      resolve(status);
+    } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      clearTimeout(timer);
+      reject(error || new Error(`Realtime subscription status: ${status}`));
+    }
+  });
+});
+assert.equal(subscribeStatus, "SUBSCRIBED");
+
+const { error: realtimePatchError } = await ownerClient.rpc("apply_map_operations", {
+  p_operations: [patchOperation({
+    operationId: randomUUID(),
+    field: "desc",
+    base: "Editor edit",
+    value: "Realtime verified"
+  })]
+});
+assert.ifError(realtimePatchError);
+
+const received = await realtimeReceived;
+clearTimeout(realtimeTimer);
+assert.equal(received.new.payload.points[0].desc, "Realtime verified");
+
+await editorClient.removeChannel(channel);
+await ownerClient.auth.signOut();
+await editorClient.auth.signOut();
+await admin.auth.admin.deleteUser(editorId);
+await admin.auth.admin.deleteUser(ownerId);
+
+console.log("Supabase local smoke tests passed: Auth x2, granular merge, same-field conflict, Storage upload/read/delete, Realtime update.");
