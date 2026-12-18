@@ -88,7 +88,7 @@ BEGIN
     {"operation_id":"30000000-0000-4000-8000-000000000005","type":"category_order_item","action":"add","category_id":"local-category","position":1},
     {"operation_id":"30000000-0000-4000-8000-000000000006","type":"category_order_reorder","base_order":["medical","local-category","food"],"order":["food","local-category","medical"]},
     {"operation_id":"30000000-0000-4000-8000-000000000007","type":"change_log_add","entry":{"id":"log-older","label":"older","at":"2026-12-18T10:00:00Z"}},
-    {"operation_id":"30000000-0000-4000-8000-000000000008","type":"change_log_add","entry":{"id":"log-newer","label":"newer","at":"2026-12-18T11:00:00Z"},
+    {"operation_id":"30000000-0000-4000-8000-000000000008","type":"change_log_add","entry":{"id":"log-newer","label":"newer","at":"2026-12-18T11:00:00Z"}},
     {"operation_id":"30000000-0000-4000-8000-000000000009","type":"category_folder_upsert","folder":{"id":"f-assigned","name":"Assigned"},"base_exists":false,"position":4},
     {"operation_id":"30000000-0000-4000-8000-000000000010","type":"folder_assignment","category_id":"new-category","base_present":false,"base_value":null,"action":"set","folder_id":"f-assigned"}
 
