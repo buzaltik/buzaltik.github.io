@@ -475,6 +475,7 @@ let cloudReady = false;
 let cloudSaveTimer = null;
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
+let lastCloudSaveError = "";
 let realtimeChannel = null;
 let realtimeUserId = null;
 let pendingRegistrationCount = 0;
@@ -1042,6 +1043,16 @@ function setSyncStatus(message, failed = false) {
   status.classList.toggle("hint--error", !!failed);
 }
 
+function setPointImageUploadStatus(message, failed = false) {
+  for (const id of ["pDescriptionImageStatus", "pMarkerIconStatus"]) {
+    const status = document.getElementById(id);
+    if (!status) continue;
+    status.textContent = message;
+    status.classList.toggle("fileHelp--error", !!failed);
+    status.classList.toggle("fileHelp--success", !failed && /загружено|подготовлено/i.test(message));
+  }
+}
+
 function currentMapPayload() {
   return {
     format: "putevoy-atlas-state-v1",
@@ -1196,8 +1207,17 @@ async function saveCloudState() {
   }
   cloudSaveInFlight = true;
   try {
-    setSyncStatus("Сохраняю общую карту…");
+    lastCloudSaveError = "";
+    const hasPendingImages = dirtyAssetKeys.size > 0;
+    if (hasPendingImages) {
+      setPointImageUploadStatus("Загружаю изображение в облако…", false);
+      setSyncStatus("Загружаю изображение в облако…");
+    } else {
+      setSyncStatus("Сохраняю общую карту…");
+    }
     await uploadPendingAssets();
+    if (hasPendingImages) setPointImageUploadStatus("Изображение загружено. Сохраняю метку…", false);
+    setSyncStatus("Сохраняю изменения общей карты…");
     const payload = currentMapPayload();
     const pendingConfigId = readPendingCategoryConfig()?.id || null;
     const { error } = await supabaseClient.from("map_state").upsert({
@@ -1215,7 +1235,9 @@ async function saveCloudState() {
     return true;
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
-    setSyncStatus(`Ошибка сохранения: ${error.message || "проверьте подключение"}`, true);
+    lastCloudSaveError = String(error?.message || error || "Неизвестная ошибка");
+    setPointImageUploadStatus(`Ошибка загрузки/сохранения: ${lastCloudSaveError}`, true);
+    setSyncStatus(`Ошибка сохранения: ${lastCloudSaveError}`, true);
     return false;
   } finally {
     cloudSaveInFlight = false;
@@ -4194,12 +4216,15 @@ function openPointEditor(pointId) {
   document.getElementById("pDescriptionImageFile")?.addEventListener("change", async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    const status = document.getElementById("pDescriptionImageStatus");
     try {
+      if (status) { status.textContent = "Читаю и подготавливаю изображение…"; status.classList.remove("fileHelp--error"); }
       const key = `custom-description:${crypto.randomUUID()}`;
       await saveAsset(key, await readImageFile(file));
       selectedDescriptionImage = key;
-      document.getElementById("pDescriptionImageStatus").textContent = `Выбрано: ${file.name}`;
+      if (status) { status.textContent = `Файл подготовлен: ${file.name}. Отправлю его в облако при сохранении метки.`; status.classList.add("fileHelp--success"); }
     } catch (error) {
+      if (status) { status.textContent = `Не удалось подготовить изображение: ${error.message}`; status.classList.add("fileHelp--error"); }
       alert(`Не удалось сохранить картинку описания: ${error.message}`);
     }
   });
@@ -4212,10 +4237,12 @@ function openPointEditor(pointId) {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
+      const status = document.getElementById("pMarkerIconStatus");
+      if (status) { status.textContent = "Читаю и подготавливаю изображение…"; status.classList.remove("fileHelp--error"); }
       const key = `custom-icon:${crypto.randomUUID()}`;
       await saveAsset(key, await readImageFile(file));
       selectedMarkerIcon = key;
-      document.getElementById("pMarkerIconStatus").textContent = `Выбрана отдельная иконка: ${file.name}`;
+      if (status) { status.textContent = `Файл подготовлен: ${file.name}. Отправлю его в облако при сохранении метки.`; status.classList.add("fileHelp--success"); }
       let preview = document.getElementById("pMarkerIconPreview");
       if (!preview) {
         preview = document.createElement("img");
@@ -4258,7 +4285,7 @@ function openPointEditor(pointId) {
       if (!saved) {
         button.disabled = false;
         button.textContent = originalLabel;
-        alert("Изменение сохранено локально, но не удалось отправить его в общую карту. Проверьте статус синхронизации и повторите сохранение.");
+        alert(`Изменение сохранено локально, но не удалось отправить его в общую карту. Причина: ${lastCloudSaveError || "подробности смотрите в строке синхронизации под категориями."}`);
         return;
       }
     }
