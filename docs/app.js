@@ -1986,6 +1986,12 @@ async function refreshPendingRegistrationCount() {
 async function loadApprovedMapState() {
   if (!mapApproved || !cloudReady) return;
   try {
+    // Auth/approval refreshes can happen while an editor has unsaved local work.
+    // Reuse the same rebase path as Realtime instead of replacing that work.
+    if (readMapOperationQueue().length || cloudSaveTimer || cloudSaveInFlight || cloudSaveAgain) {
+      await receiveRealtimeMapState();
+      return;
+    }
     const payload = await fetchCloudMapState();
     if (payload) {
       if (readMapOperationQueue().length === 0) cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
