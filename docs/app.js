@@ -2,7 +2,10 @@ let IMG_W = 3734;
 let IMG_H = 5600;
 let bounds = [[0, 0], [IMG_H, IMG_W]];
 const STORAGE_MARKER_ZOOM_ANIMATION = "buzmap_marker_zoom_animation_v1";
+const STORAGE_POINT_MOVE_ENABLED = "buzmap_point_move_enabled_v1";
 let markerZoomAnimationEnabled = true;
+let pointMoveEnabled = false;
+try { pointMoveEnabled = localStorage.getItem(STORAGE_POINT_MOVE_ENABLED) === "1"; } catch {}
 try {
   markerZoomAnimationEnabled = localStorage.getItem(STORAGE_MARKER_ZOOM_ANIMATION) !== "0";
 } catch {}
@@ -377,6 +380,7 @@ const $resetLocalBtn = document.getElementById("resetLocalBtn");
 const $addFolderBtn = document.getElementById("addFolderBtn");
 const $bulkRenamePointsBtn = document.getElementById("bulkRenamePointsBtn");
 const $zonesManagerBtn = document.getElementById("zonesManagerBtn");
+const $pointMoveToggle = document.getElementById("pointMoveToggle");
 const $zoneDrawToolbar = document.getElementById("zoneDrawToolbar");
 const $finishZoneDrawBtn = document.getElementById("finishZoneDrawBtn");
 const $cancelZoneDrawBtn = document.getElementById("cancelZoneDrawBtn");
@@ -1757,7 +1761,7 @@ function drawPointCanvas() {
   if (pointCanvas.height !== pixelHeight) pointCanvas.height = pixelHeight;
   pointCanvas.style.width = `${size.x}px`;
   pointCanvas.style.height = `${size.y}px`;
-  pointCanvas.style.pointerEvents = isAdmin ? "auto" : "none";
+  pointCanvas.style.pointerEvents = isAdmin && pointMoveEnabled ? "auto" : "none";
 
   const topLeft = map.containerPointToLayerPoint([0, 0]);
   L.DomUtil.setPosition(pointCanvas, topLeft);
@@ -1815,7 +1819,7 @@ function findPointAtCanvasPoint(containerPoint) {
 }
 
 pointCanvas.addEventListener("mousedown", event => {
-  if (!isAdmin || event.button !== 0 || pointCanvasDrag) return;
+  if (!isAdmin || !pointMoveEnabled || event.button !== 0 || pointCanvasDrag) return;
   const rect = map.getContainer().getBoundingClientRect();
   const containerPoint = L.point(event.clientX - rect.left, event.clientY - rect.top);
   const point = findPointAtCanvasPoint(containerPoint);
@@ -2662,6 +2666,7 @@ function updateAccountUI() {
     $adminToggle.classList.toggle("btn--active", isAdmin);
   }
   if ($adminBar) $adminBar.style.display = editorAuthorized && isAdmin ? "grid" : "none";
+  if ($pointMoveToggle) $pointMoveToggle.checked = pointMoveEnabled;
   if ($folderHelp) $folderHelp.hidden = !(editorAuthorized && isAdmin);
   if ($addCategoryBtn) $addCategoryBtn.disabled = !(editorAuthorized && isAdmin);
   if ($addFolderBtn) $addFolderBtn.disabled = !(editorAuthorized && isAdmin);
@@ -2976,9 +2981,12 @@ function renderChangeJournalPanel() {
     const undoButton = change.undoneAt
       ? ""
       : `<button class="btn btn--ghost" type="button" data-undo-change="${esc(change.id)}" ${blocked ? "disabled" : ""}>Отменить это</button>`;
+    const showPointButton = change.type === "move" && rawPoints.some(point => point.id === change.pointId)
+      ? `<button class="btn btn--ghost" type="button" data-show-change-point="${esc(change.id)}">Показать на карте</button>`
+      : "";
     return `<article class="changeEntry ${change.undoneAt ? "changeEntry--undone" : ""}">
       <div class="changeEntry__main"><strong>${esc(change.label)}</strong><span>${esc(change.details || "")}</span><small>${esc(change.actor || "Редактор")} · ${esc(dateText)}</small><small class="changeEntry__status">${status}</small></div>
-      <div class="changeEntry__action">${undoButton}</div>
+      <div class="changeEntry__action">${showPointButton}${undoButton}</div>
     </article>`;
   }).join("");
   $changeJournalPanelBody.innerHTML = `
@@ -3014,6 +3022,16 @@ function renderChangeJournalPanel() {
     const result = undoPointChangeBatch(entries);
     const notice = document.getElementById("journalActionNotice");
     if (notice) notice.textContent = `Отменено: ${result.undone}. Пропущено: ${result.skipped}.`;
+  });
+  $changeJournalPanelBody.querySelectorAll("button[data-show-change-point]").forEach(button => {
+    button.addEventListener("click", () => {
+      const change = changeLog.find(entry => entry.id === button.getAttribute("data-show-change-point"));
+      if (!change || change.type !== "move") return;
+      const point = rawPoints.find(item => item.id === change.pointId);
+      if (!point) return;
+      map.setView([point.y, point.x], Math.max(map.getZoom(), 0), { animate: true });
+      openPointPopup([point.y, point.x], point);
+    });
   });
   $changeJournalPanelBody.querySelectorAll("button[data-undo-change]").forEach(button => {
     button.addEventListener("click", () => {
@@ -4057,6 +4075,15 @@ function setAdmin(on) {
 }
 
 
+$pointMoveToggle?.addEventListener("change", () => {
+  if (!editorAuthorized || !isAdmin) {
+    if ($pointMoveToggle) $pointMoveToggle.checked = false;
+    return;
+  }
+  pointMoveEnabled = !!$pointMoveToggle.checked;
+  try { localStorage.setItem(STORAGE_POINT_MOVE_ENABLED, pointMoveEnabled ? "1" : "0"); } catch {}
+  schedulePointCanvasDraw();
+});
 $zonesManagerBtn?.addEventListener("click", openZonesManager);
 $finishZoneDrawBtn?.addEventListener("click", finishZoneDrawing);
 $cancelZoneDrawBtn?.addEventListener("click", stopZoneDrawing);
