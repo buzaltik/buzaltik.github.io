@@ -1656,7 +1656,13 @@ function rebaseQueuedMapOperations(remotePayload, operations) {
       if ((projected.changeLog || []).some(entry => entry.id === operation.entry?.id)) continue;
     } else if (operation.type === "payload_patch") {
       operation.base = {};
-      for (const key of Object.keys(operation.changes || {})) operation.base[key] = projected[key] ?? null;
+      operation.base_present = [];
+      for (const key of Object.keys(operation.changes || {})) {
+        if (Object.prototype.hasOwnProperty.call(projected, key)) {
+          operation.base_present.push(key);
+          operation.base[key] = projected[key];
+        }
+      }
     }
     rebased.push(operation);
     projected = applyMapOperationsToPayload(projected, [operation]);
