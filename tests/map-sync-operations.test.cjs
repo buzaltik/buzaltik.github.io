@@ -190,3 +190,14 @@ test("startup recovery does not invent local edits when local state matches the 
   const recovered = collectUnqueuedLocalChanges(base, [], clone(base));
   assert.equal(recovered.length, 0);
 });
+
+test("the map background remains a narrow scalar patch", () => {
+  const base = { mapBackground: null, points: [{ id: "p1", name: "Unchanged" }] };
+  const next = { mapBackground: "mapBackground", points: [{ id: "p1", name: "Unchanged" }] };
+  const operations = buildMapOperations(base, next);
+  assert.equal(operations.length, 1);
+  assert.equal(operations[0].type, "payload_patch");
+  assert.deepEqual(clone(operations[0].changes), { mapBackground: "mapBackground" });
+  const merged = applyMapOperationsToPayload(base, operations);
+  assert.equal(merged.mapBackground, "mapBackground");
+});
