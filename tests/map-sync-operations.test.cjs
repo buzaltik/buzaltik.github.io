@@ -11,9 +11,32 @@ assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/
 
 let sequence = 0;
 const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
-vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord };`, sandbox);
-const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord } = sandbox.mapSyncTestApi;
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges } = sandbox.mapSyncTestApi;
 const clone = value => JSON.parse(JSON.stringify(value));
+
+test("UI-only changes do not schedule cloud map synchronization", () => {
+  const base = {
+    points: [{ id: "p1", name: "Base" }],
+    categoryFolders: [{ id: "f1", name: "One" }],
+    categoryOrder: ["medical"],
+    categoryMeta: {},
+    categoryFolderAssignments: {}
+  };
+  const uiOnlyLocalPayload = clone(base);
+  assert.equal(hasPendingMapSyncChanges(base, uiOnlyLocalPayload, []), false);
+});
+
+test("actual map edits and queued offline operations keep cloud sync scheduled", () => {
+  const base = { points: [{ id: "p1", name: "Base" }] };
+  const edited = { points: [{ id: "p1", name: "Changed" }] };
+  assert.equal(hasPendingMapSyncChanges(base, edited, []), true);
+  assert.equal(hasPendingMapSyncChanges(base, clone(base), [{ operation_id: "queued" }]), true);
+});
+
+test("unknown cloud baseline is treated conservatively as sync work", () => {
+  assert.equal(hasPendingMapSyncChanges(null, { points: [] }, []), true);
+});
 
 test("different fields of the same point combine without overwriting", () => {
   const base = { points: [{ id: "p1", name: "Old", desc: "Old" }] };
