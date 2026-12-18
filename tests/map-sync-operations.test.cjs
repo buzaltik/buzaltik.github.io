@@ -239,3 +239,36 @@ test("folder deletion also clears concurrent assignments to that folder", () => 
   assert.deepEqual(clone(merged.categoryFolders), [{ id: "f1", name: "One" }]);
   assert.deepEqual(clone(merged.categoryFolderAssignments), { food: "f1" });
 });
+
+test("new folder is queued before the category assignment that references it", () => {
+  const base = { categoryFolders: [], categoryFolderAssignments: {} };
+  const next = {
+    categoryFolders: [{ id: "new-folder", name: "New folder" }],
+    categoryFolderAssignments: { medical: "new-folder" }
+  };
+  const operations = buildMapOperations(base, next);
+  const folderIndex = operations.findIndex(operation => operation.type === "category_folder_upsert");
+  const assignmentIndex = operations.findIndex(operation => operation.type === "folder_assignment");
+  assert.ok(folderIndex >= 0);
+  assert.ok(assignmentIndex > folderIndex);
+  assert.deepEqual(clone(operations[assignmentIndex].folder_snapshot), { id: "new-folder", name: "New folder" });
+});
+
+test("local conflict choice restores a folder deleted remotely before restoring its assignment", () => {
+  const base = {
+    categoryFolders: [{ id: "f1", name: "Clinics" }],
+    categoryFolderAssignments: {}
+  };
+  const local = {
+    categoryFolders: [{ id: "f1", name: "Clinics" }],
+    categoryFolderAssignments: { medical: "f1" }
+  };
+  const queued = buildMapOperations(base, local);
+  const remote = { categoryFolders: [], categoryFolderAssignments: {} };
+  const rebased = rebaseQueuedMapOperations(remote, queued);
+  assert.equal(rebased[0].type, "category_folder_upsert");
+  assert.equal(rebased[1].type, "folder_assignment");
+  const merged = applyMapOperationsToPayload(remote, rebased);
+  assert.deepEqual(clone(merged.categoryFolders), [{ id: "f1", name: "Clinics" }]);
+  assert.deepEqual(clone(merged.categoryFolderAssignments), { medical: "f1" });
+});
