@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir, unlink } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
@@ -23,6 +23,21 @@ const admin = createClient(apiUrl, serviceRoleKey, {
 });
 
 const docsRoot = resolve(process.cwd(), "docs");
+const indexPath = resolve(docsRoot, "index.html");
+const vendorDir = resolve(docsRoot, "vendor");
+const vendorBundlePath = resolve(vendorDir, "supabase.js");
+const originalIndexHtml = await readFile(indexPath, "utf8");
+const supabaseUmdPath = resolve(process.cwd(), "node_modules/@supabase/supabase-js/dist/umd/supabase.js");
+const supabaseUmd = await readFile(supabaseUmdPath, "utf8");
+const cdnSupabaseTag = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>';
+assert.ok(originalIndexHtml.includes(cdnSupabaseTag), "Atlas index must include its Supabase client script");
+await mkdir(vendorDir, { recursive: true });
+await writeFile(vendorBundlePath, supabaseUmd);
+await writeFile(indexPath, originalIndexHtml.replace(
+  cdnSupabaseTag,
+  '<script src="./vendor/supabase.js"></script>'
+));
+
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -285,7 +300,9 @@ try {
   console.log("Browser E2E passed: two real editor sessions merged separate point fields; Realtime updated both pages; local-only folder UI changes and same-account auth refresh did not increment map revision.");
 } finally {
   await browser?.close().catch(() => {});
-  await new Promise(resolve => server.close(resolve).catch?.(() => {})).catch(() => {});
+  await new Promise(resolve => server.close(resolve)).catch(() => {});
+  await writeFile(indexPath, originalIndexHtml).catch(() => {});
+  await unlink(vendorBundlePath).catch(() => {});
   if (editorId) await admin.auth.admin.deleteUser(editorId).catch(() => {});
   if (ownerId) await admin.auth.admin.deleteUser(ownerId).catch(() => {});
 }
