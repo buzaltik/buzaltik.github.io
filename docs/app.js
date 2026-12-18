@@ -1553,7 +1553,10 @@ function applyMapOperationsToPayload(base, operations) {
         payload.changeLog = payload.changeLog.slice(0, 100);
       }
     } else if (operation.type === "payload_patch") {
-      for (const [key, value] of Object.entries(operation.changes || {})) payload[key] = value;
+      for (const [key, value] of Object.entries(operation.changes || {})) {
+        if ((operation.remove || []).includes(key)) delete payload[key];
+        else payload[key] = value;
+      }
     }
   }
   return payload;
@@ -1762,12 +1765,21 @@ function buildMapOperations(base, next) {
     operations.push({ operation_id: crypto.randomUUID(), type: "change_log_add", entry });
   }
 
-  const changes = {}, baseFields = {};
-  if (JSON.stringify(base.mapBackground) !== JSON.stringify(next.mapBackground)) {
-    changes.mapBackground = next.mapBackground ?? null;
-    baseFields.mapBackground = base.mapBackground ?? null;
+  const changes = {}, baseFields = {}, basePresent = [], remove = [];
+  const hasBaseBackground = Object.prototype.hasOwnProperty.call(base, "mapBackground");
+  const hasNextBackground = Object.prototype.hasOwnProperty.call(next, "mapBackground");
+  if (hasBaseBackground !== hasNextBackground || JSON.stringify(base.mapBackground) !== JSON.stringify(next.mapBackground)) {
+    changes.mapBackground = hasNextBackground ? next.mapBackground : null;
+    if (hasBaseBackground) {
+      baseFields.mapBackground = base.mapBackground;
+      basePresent.push("mapBackground");
+    }
+    if (!hasNextBackground) remove.push("mapBackground");
   }
-  if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "payload_patch", base: baseFields, changes });
+  if (Object.keys(changes).length) operations.push({
+    operation_id: crypto.randomUUID(), type: "payload_patch",
+    base: baseFields, base_present: basePresent, remove, changes
+  });
   return operations;
 }
 function scheduleCloudSave() {
