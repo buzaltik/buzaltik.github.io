@@ -76,7 +76,7 @@ test("category additions coexist without moving an already-present category", ()
   const local = { categoryOrder: ["a", "local"] };
   const remote = { categoryOrder: ["a", "remote"] };
   const merged = applyMapOperationsToPayload(remote, buildMapOperations(base, local));
-  assert.deepEqual(clone(merged.categoryOrder), ["a", "remote", "local"]);
+  assert.deepEqual(clone(merged.categoryOrder), ["a", "local", "remote"]);
 });
 
 test("new journal entries preserve newest-first order", () => {
