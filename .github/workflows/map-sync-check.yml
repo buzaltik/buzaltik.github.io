@@ -64,6 +64,8 @@ jobs:
           grep -q "for update" supabase/migrations/20261218_map_operations.sql
           grep -q "map_applied_operations" supabase/migrations/20261218_map_operations.sql
           grep -q "MAP_FIELD_CONFLICT" supabase/migrations/20261218_map_operations.sql
+          grep -q "MAP_POINT_MISSING_CONFLICT" supabase/migrations/20261218_map_operations.sql
+          grep -q "expected point missing conflict was not raised" tests/map-sync-integration.sql
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
