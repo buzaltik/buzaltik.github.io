@@ -457,3 +457,6 @@ button{color:inherit}
 .contributorScore{font-variant-numeric:tabular-nums;min-width:28px;text-align:right}
 .contributorFootnote{margin-top:14px}
 @media(max-width:640px){.contributorTopButton{padding-inline:9px;font-size:11px}.contributorTopButton>span:first-child{display:none}}
+
+.fileHelp--success{color:#91d6aa!important}
+.fileHelp--error{color:#f09aaa!important;overflow-wrap:anywhere}
