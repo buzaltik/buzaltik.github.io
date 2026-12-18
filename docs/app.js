@@ -1212,9 +1212,11 @@ async function saveCloudState() {
     }
     lootCatalogNeedsPersist = false;
     setSyncStatus("Общая карта сохранена");
+    return true;
   } catch (error) {
     console.error("Не удалось сохранить общую карту:", error);
     setSyncStatus(`Ошибка сохранения: ${error.message || "проверьте подключение"}`, true);
+    return false;
   } finally {
     cloudSaveInFlight = false;
     if (cloudSaveAgain) {
@@ -4233,7 +4235,12 @@ function openPointEditor(pointId) {
     document.getElementById("pMarkerIconPreview")?.remove();
   });
 
-  document.getElementById("pSaveBtn")?.addEventListener("click", () => {
+  document.getElementById("pSaveBtn")?.addEventListener("click", async event => {
+    const button = event.currentTarget;
+    if (button.disabled) return;
+    button.disabled = true;
+    const originalLabel = button.textContent;
+    button.textContent = "Сохраняю…";
     p.name = String(document.getElementById("pName")?.value || "").trim();
     p.desc = String(document.getElementById("pDesc")?.value || "").trim();
     p.category = String(document.getElementById("pCategory")?.value || "building").trim() || "building";
@@ -4244,6 +4251,17 @@ function openPointEditor(pointId) {
     saveLocalState();
     buildCategories(rawPoints);
     applyFiltersAndRender();
+    if (supabaseClient && cloudReady && currentUser && editorAuthorized) {
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = null;
+      const saved = await saveCloudState();
+      if (!saved) {
+        button.disabled = false;
+        button.textContent = originalLabel;
+        alert("Изменение сохранено локально, но не удалось отправить его в общую карту. Проверьте статус синхронизации и повторите сохранение.");
+        return;
+      }
+    }
     closeModal();
   });
 
