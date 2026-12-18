@@ -428,6 +428,7 @@ const $authGate = document.getElementById("authGate");
 const $authGateSignup = document.getElementById("authGateSignup");
 const $authGateLogin = document.getElementById("authGateLogin");
 const $authGateGuest = document.getElementById("authGateGuest");
+const $authGateStatus = document.getElementById("authGateStatus");
 const $authGateBenefitsToggle = document.getElementById("authGateBenefitsToggle");
 const $authGateBenefits = document.getElementById("authGateBenefits");
 const $undoMoveBtn = document.getElementById("undoMoveBtn");
@@ -3950,6 +3951,7 @@ function updateAuthGate() {
   try { guestContinued ||= sessionStorage.getItem(STORAGE_GUEST_CONTINUE) === "1"; } catch {}
   const showWelcome = !currentUser && !guestContinued;
   if ($authGateGuest) $authGateGuest.hidden = !guestAccessEnabled;
+  if ($authGateStatus) $authGateStatus.hidden = !guestAccessEnabled;
   if ($authGate) {
     $authGate.hidden = !showWelcome;
     $authGate.setAttribute("aria-hidden", String(!showWelcome));
@@ -4983,7 +4985,8 @@ function openAccountModal() {
     ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">${mapApproved ? "Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора." : "Карта доступна для просмотра. После подтверждения доступа владельцем вы сможете отправлять предложения и жалобы на метки. Личные пресеты доступны уже сейчас."}</div>` : ""}
     ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
-    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
+    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button></div>` : ""}
+    ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
     ${editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="guestAccessToggleBtn">${guestAccessEnabled ? "Гостевой доступ: включён" : "Гостевой доступ: выключен"}</button></div><div class="formActions"><button class="btn" type="button" id="openLootInventoryBtn">Список всех предметов и ресурсов</button><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
@@ -5060,8 +5063,8 @@ async function renderSupportTickets() {
 }
 
 async function openEditorAccessModal(view = "registrations") {
-  if (currentRole !== "owner") return;
-  if (view === "tickets") { openModal("Сообщения об ошибках", ""); await renderSupportTickets(); return; }
+  if (!editorAuthorized || (view !== "accounts" && currentRole !== "owner")) return;
+  if (view === "tickets" && currentRole === "owner") { openModal("Сообщения об ошибках", ""); await renderSupportTickets(); return; }
   const { data, error } = await supabaseClient.rpc("list_registered_map_users");
   const entries = Array.isArray(data) ? data : [];
   void refreshPendingRegistrationCount();
@@ -5079,13 +5082,16 @@ async function openEditorAccessModal(view = "registrations") {
     const accessLabel = accessStatus === "approved" ? "Доступ к карте подтверждён"
       : accessStatus === "denied" ? "Доступ отклонён" : "Ожидает одобрения";
     let action = "";
-    if (view === "registrations") {
+    if (view === "accounts" && editorAuthorized) {
+      action = `<button class="btn btn--ghost" type="button" data-force-nickname="${esc(entry.email || "")}" data-current-nickname="${esc(entry.nickname || "")}">Сменить никнейм</button>`;
+    }
+    if (currentRole === "owner" && view === "registrations") {
       action = `<button class="btn" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="approved" ${!confirmed ? "disabled" : ""}>Одобрить доступ</button><button class="btn btn--ghost" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Отклонить</button>`;
-    } else if (accessStatus !== "approved") {
+    } else if (currentRole === "owner" && accessStatus !== "approved") {
       action = `<button class="btn" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="approved" ${!confirmed ? "disabled" : ""}>Одобрить доступ</button>`;
-    } else if (entry.role === "editor") {
+    } else if (currentRole === "owner" && entry.role === "editor") {
       action = `<button class="btn btn--ghost" type="button" data-revoke-email="${esc(entry.email || "")}">Отозвать право редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
-    } else if (entry.role !== "owner") {
+    } else if (currentRole === "owner" && entry.role !== "owner") {
       action = `<button class="btn" type="button" data-grant-email="${esc(entry.email || "")}" ${editorAlreadyAssigned ? "disabled" : ""}>Выдать редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
     }
     return `<div class="accessRow"><div><strong>${esc(entry.nickname || "Никнейм не указан")} · ${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
@@ -5093,16 +5099,30 @@ async function openEditorAccessModal(view = "registrations") {
   const modalTitle = view === "registrations" ? "Подтверждение регистрации" : "Зарегистрированные аккаунты";
   const modalHelp = view === "registrations"
     ? `Ожидают подтверждения: ${pendingEntries.length}. Одобрение откроет пользователю просмотр карты; право редактирования выдаётся отдельно.`
-    : `Аккаунтов: ${entries.length}. Здесь можно выдать или отозвать право редактора. Редактор только один одновременно.`;
+    : `Аккаунтов: ${entries.length}. Можно принудительно изменить никнейм пользователя.`;
   const emptyMessage = view === "registrations" ? "Новых регистраций, ожидающих подтверждения, нет." : "Зарегистрированных аккаунтов пока нет.";
   openModal(modalTitle, `
-    <div class="accessTabs"><button class="btn ${view === "registrations" ? "" : "btn--ghost"}" type="button" data-access-tab="registrations">Регистрации</button><button class="btn btn--ghost" type="button" data-access-tab="tickets">Сообщения об ошибках</button></div><div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : modalHelp}</div>
+    ${currentRole === "owner" ? `<div class="accessTabs"><button class="btn ${view === "registrations" ? "" : "btn--ghost"}" type="button" data-access-tab="registrations">Регистрации</button><button class="btn btn--ghost" type="button" data-access-tab="tickets">Сообщения об ошибках</button></div>` : ""}<div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : modalHelp}</div>
     ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните исправленное SQL-обновление из <code>supabase/migrations/20261217_registration_notifications.sql</code>.</div>` : ""}
     <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">${emptyMessage}</div>` : "")}</div>
     <div id="editorAccessNotice" class="helpText" role="status"></div>
     <div class="formActions"><button class="btn btn--ghost" type="button" data-close>Готово</button></div>
   `);
   $modalBody?.querySelector("[data-access-tab=tickets]")?.addEventListener("click", () => { void openEditorAccessModal("tickets"); });
+  $modalBody?.querySelectorAll("button[data-force-nickname]").forEach(button => button.addEventListener("click", async () => {
+    const email = button.getAttribute("data-force-nickname") || "";
+    const currentNickname = button.getAttribute("data-current-nickname") || "";
+    const nickname = window.prompt(`Новый никнейм для ${email} (3–20 символов):`, currentNickname);
+    if (nickname === null) return;
+    const cleanNickname = nickname.trim();
+    if (!/^[\\p{L}\\p{N}_-]{3,20}$/u.test(cleanNickname)) {
+      alert("Никнейм должен содержать 3–20 букв, цифр, дефисов или подчёркиваний."); return;
+    }
+    button.disabled = true;
+    const { error: nicknameError } = await supabaseClient.rpc("set_registered_map_user_nickname", { p_email: email, p_nickname: cleanNickname });
+    if (nicknameError) { alert("Не удалось изменить никнейм: " + nicknameError.message); button.disabled = false; return; }
+    await openEditorAccessModal("accounts");
+  }));
   $modalBody?.querySelectorAll("button[data-grant-email]").forEach(button => {
     button.addEventListener("click", async () => {
       const email = button.getAttribute("data-grant-email") || "";
