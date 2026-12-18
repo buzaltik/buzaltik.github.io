@@ -1907,6 +1907,11 @@ function buildMapOperations(base, next) {
   });
   return operations;
 }
+function resolveEditorMode(previousUserId, nextUserId, wasAdmin, editorAuthorized, enterEditor) {
+  if (!editorAuthorized) return false;
+  if (enterEditor) return true;
+  return !!(wasAdmin && previousUserId && previousUserId === nextUserId);
+}
 function hasPendingMapSyncChanges(basePayload, nextPayload, queuedOperations = []) {
   if (Array.isArray(queuedOperations) && queuedOperations.length) return true;
   // Until a trustworthy acknowledged baseline is available, be conservative:
@@ -3923,6 +3928,8 @@ async function openContributorLeaderboard() {
 
 async function refreshCurrentUser(user, enterEditor = false) {
   const wasApproved = mapApproved;
+  const previousUserId = currentUser?.id || null;
+  const wasAdmin = isAdmin;
   currentUser = user || null;
   currentRole = null;
   editorAuthorized = false;
@@ -3961,7 +3968,8 @@ async function refreshCurrentUser(user, enterEditor = false) {
     void refreshPendingProposalCount();
   }
   if (cloudReady) {
-    setAdmin(!!(enterEditor && editorAuthorized));
+    const shouldBeAdmin = resolveEditorMode(previousUserId, currentUser?.id || null, wasAdmin, editorAuthorized, enterEditor);
+    if (isAdmin !== shouldBeAdmin) setAdmin(shouldBeAdmin);
     void loadMapZones();
   }
   updateAuthGate();
