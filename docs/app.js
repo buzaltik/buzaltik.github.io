@@ -445,6 +445,7 @@ const STORAGE_CAT_FOLDERS = "buzmap_category_folders_v1";
 const STORAGE_CAT_ASSIGNMENTS = "buzmap_category_folder_assignments_v1";
 const STORAGE_CAT_FOLDERS_COLLAPSED = "buzmap_category_folders_collapsed_v1";
 const STORAGE_PRESETS = "buzmap_category_presets_v1";
+const STORAGE_ENABLED_CATEGORIES = "buzmap_enabled_categories_v1";
 const STORAGE_CHANGE_LOG = "buzmap_change_log_v1";
 const STORAGE_LOOT_CATALOG = "buzmap_loot_catalog_v1";
 const STORAGE_PENDING_CATEGORY_CONFIG = "buzmap_pending_category_config_v1";
@@ -626,6 +627,29 @@ function saveCategoryPresets() {
 function currentEnabledCategoryIds() {
   return [...enabledCategories].filter(category => category !== "other");
 }
+ 
+function saveEnabledCategorySelection() {
+  try {
+    localStorage.setItem(STORAGE_ENABLED_CATEGORIES, JSON.stringify(currentEnabledCategoryIds()));
+  } catch (error) {
+    console.warn("Не удалось сохранить выбор категорий:", error);
+  }
+}
+
+function restoreEnabledCategorySelection() {
+  let saved = null;
+  try {
+    const raw = localStorage.getItem(STORAGE_ENABLED_CATEGORIES);
+    if (raw !== null) saved = safeJsonParse(raw, []);
+  } catch {}
+  if (!Array.isArray(saved)) return false;
+  const valid = new Set([...categoryOrder, ...Object.keys(categoryMeta || {}), ...rawPoints.map(point => point.category)].filter(Boolean));
+  enabledCategories.clear();
+  for (const category of saved) if (typeof category === "string" && category !== "other" && valid.has(category)) enabledCategories.add(category);
+  userForcedNone = true;
+  return true;
+}
+
 
 function applyCategoryPreset(id) {
   if (!currentUser) return;
@@ -639,6 +663,7 @@ function applyCategoryPreset(id) {
     input.checked = enabledCategories.has(input.getAttribute("data-cat"));
   });
   syncFolderCheckboxes();
+  saveEnabledCategorySelection();
   applyFiltersAndRender();
 }
 
@@ -881,6 +906,7 @@ function disableAllCategories() {
   enabledCategories.clear();
   setAllCategoryCheckboxes(false);
   syncFolderCheckboxes();
+  saveEnabledCategorySelection();
   applyFiltersAndRender();
 }
 
@@ -893,6 +919,7 @@ function enableAllCategories() {
     cb.checked = true;
   });
   syncFolderCheckboxes();
+  saveEnabledCategorySelection();
   applyFiltersAndRender();
 }
 
@@ -1605,7 +1632,7 @@ let rawPoints = [];
 let visiblePoints = [];
 let droppedOutOfBounds = 0;
 
-let userForcedNone = true;
+let userForcedNone = false;
 
 const enabledCategories = new Set();
 let searchQuery = "";
@@ -2359,6 +2386,7 @@ function buildCategories(points) {
         categoryInput.checked = enabledCategories.has(categoryInput.getAttribute("data-cat"));
       });
       syncFolderCheckboxes();
+      saveEnabledCategorySelection();
       applyFiltersAndRender();
     });
   });
@@ -2371,6 +2399,7 @@ function buildCategories(points) {
       else enabledCategories.delete(c);
       userForcedNone = enabledCategories.size === 0;
       syncFolderCheckboxes();
+      saveEnabledCategorySelection();
       applyFiltersAndRender();
     });
   });
@@ -2739,6 +2768,7 @@ async function init() {
   localStorage.setItem(STORAGE_CHANGE_LOG, JSON.stringify(changeLog));
   localStorage.setItem(STORAGE_LOOT_CATALOG, JSON.stringify(lootCatalog));
   updateAccountUI();
+  restoreEnabledCategorySelection();
   buildCategories(rawPoints);
   applyFiltersAndRender();
   if (editorAuthorized && (!cloudPayload || pendingCategoryConfig || recoveredLegacyCategoryConfig || lootCatalogNeedsPersist)) await saveCloudState();
