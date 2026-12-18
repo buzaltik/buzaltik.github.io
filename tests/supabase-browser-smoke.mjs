@@ -178,7 +178,22 @@ async function signInAsEditor(page, userId, email, expectAdmin = false) {
 
   if (expectAdmin) {
     await page.locator("#adminToggle").click();
-    await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+    try {
+      await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
+        editorAuthorized: typeof editorAuthorized !== "undefined" ? editorAuthorized : null,
+        isAdmin: typeof isAdmin !== "undefined" ? isAdmin : null,
+        currentRole: typeof currentRole !== "undefined" ? currentRole : null,
+        adminToggleHidden: document.getElementById("adminToggle")?.hidden,
+        adminToggleText: document.getElementById("adminToggle")?.textContent || "",
+        adminBarDisplay: document.getElementById("adminBar")?.style.display || "",
+        authNotice: document.getElementById("authNotice")?.textContent || "",
+        syncStatus: document.getElementById("syncStatus")?.textContent || ""
+      }));
+      throw new Error(`Atlas owner admin mode did not activate: ${JSON.stringify(diagnostic)}; ${error.message}`);
+    }
   } else {
     try {
       await page.waitForFunction(() => editorAuthorized === true && isAdmin === false && currentRole === "editor", null, { timeout: 10000 });
