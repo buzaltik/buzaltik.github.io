@@ -1935,6 +1935,20 @@ function buildMapOperations(base, next) {
   });
   return operations;
 }
+function mergePointEditorDraft(latestPoint, initialPoint, draft) {
+  if (!latestPoint || !initialPoint || !draft) return { point: latestPoint, changedFields: [] };
+  const point = { ...latestPoint };
+  const changedFields = [];
+  for (const field of ["name", "desc", "category", "descriptionImage", "markerIcon", "loot"]) {
+    const initialValue = initialPoint[field] ?? (field === "loot" ? [] : null);
+    const draftValue = draft[field] ?? (field === "loot" ? [] : null);
+    if (JSON.stringify(initialValue) === JSON.stringify(draftValue)) continue;
+    point[field] = field === "loot" ? [...draftValue] : draftValue;
+    changedFields.push(field);
+  }
+  return { point, changedFields };
+}
+
 function resolveEditorMode(previousUserId, nextUserId, wasAdmin, editorAuthorized, enterEditor) {
   if (!editorAuthorized) return false;
   if (enterEditor) return true;
@@ -5323,6 +5337,7 @@ function openPointEditor(pointId) {
     initialItems: p.loot
   });
 
+  const initialPoint = JSON.parse(JSON.stringify(p));
   let selectedDescriptionImage = currentDescriptionImage;
   let selectedMarkerIcon = currentMarkerIcon;
   document.getElementById("pDescriptionImageFile")?.addEventListener("change", async (event) => {
@@ -5380,13 +5395,24 @@ function openPointEditor(pointId) {
     button.disabled = true;
     const originalLabel = button.textContent;
     button.textContent = "Сохраняю…";
-    p.name = String(document.getElementById("pName")?.value || "").trim();
-    p.desc = String(document.getElementById("pDesc")?.value || "").trim();
-    p.category = String(document.getElementById("pCategory")?.value || "building").trim() || "building";
-    p.descriptionImage = selectedDescriptionImage || null;
-    p.markerIcon = selectedMarkerIcon || null;
-    p.loot = lootPicker.getItems();
-    enabledCategories.add(p.category);
+    const latestPointIndex = rawPoints.findIndex(point => point.id === pointId);
+    if (latestPointIndex < 0) {
+      button.disabled = false;
+      button.textContent = originalLabel;
+      alert("Эта метка была удалена другим редактором. Закройте окно и обновите карту.");
+      return;
+    }
+    const latestPoint = rawPoints[latestPointIndex];
+    const mergedDraft = mergePointEditorDraft(latestPoint, initialPoint, {
+      name: String(document.getElementById("pName")?.value || "").trim(),
+      desc: String(document.getElementById("pDesc")?.value || "").trim(),
+      category: String(document.getElementById("pCategory")?.value || "building").trim() || "building",
+      descriptionImage: selectedDescriptionImage || null,
+      markerIcon: selectedMarkerIcon || null,
+      loot: lootPicker.getItems()
+    });
+    rawPoints[latestPointIndex] = mergedDraft.point;
+    enabledCategories.add(mergedDraft.point.category);
     saveLocalState();
     buildCategories(rawPoints);
     applyFiltersAndRender();
