@@ -36,10 +36,10 @@ create policy "Users can update their own profile"
 
 create or replace function public.get_contributor_leaderboard()
 returns table (
-  user_id uuid,
   nickname text,
   accepted_count bigint,
-  rank bigint
+  rank bigint,
+  is_self boolean
 )
 language sql
 stable
@@ -64,7 +64,7 @@ as $$
     from accepted
     join public.map_profiles profile on profile.user_id = accepted.user_id
   )
-  select ranked.user_id, ranked.nickname, ranked.accepted_count, ranked.rank
+  select ranked.nickname, ranked.accepted_count, ranked.rank, (ranked.user_id = auth.uid()) as is_self
   from ranked
   order by ranked.rank
   limit 100;
