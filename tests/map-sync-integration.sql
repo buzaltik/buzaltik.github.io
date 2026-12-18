@@ -69,7 +69,7 @@ BEGIN
   SELECT payload INTO state FROM public.map_state WHERE id='main';
   IF state#>>'{categoryMeta,medical,title}' <> 'Clinics'
      OR state#>>'{categoryMeta,medical,description}' <> 'Updated separately'
-     OR state#>>'{categoryFolderAssignments,medical}' <> 'f1'
+     OR state#>>'{categoryFolderAssignments,deleted-category}' <> 'f1'
      OR NOT (state->'lootCatalog' @> '["B","C"]'::jsonb) THEN
     RAISE EXCEPTION 'granular category or catalog operation result is incorrect: %', state;
   END IF;
@@ -88,12 +88,15 @@ BEGIN
     {"operation_id":"30000000-0000-4000-8000-000000000005","type":"category_order_item","action":"add","category_id":"local-category","position":1},
     {"operation_id":"30000000-0000-4000-8000-000000000006","type":"category_order_reorder","base_order":["medical","local-category","food"],"order":["food","local-category","medical"]},
     {"operation_id":"30000000-0000-4000-8000-000000000007","type":"change_log_add","entry":{"id":"log-older","label":"older","at":"2026-12-18T10:00:00Z"}},
-    {"operation_id":"30000000-0000-4000-8000-000000000008","type":"change_log_add","entry":{"id":"log-newer","label":"newer","at":"2026-12-18T11:00:00Z"}}
+    {"operation_id":"30000000-0000-4000-8000-000000000008","type":"change_log_add","entry":{"id":"log-newer","label":"newer","at":"2026-12-18T11:00:00Z"},
+    {"operation_id":"30000000-0000-4000-8000-000000000009","type":"category_folder_upsert","folder":{"id":"f-assigned","name":"Assigned"},"base_exists":false,"position":4},
+    {"operation_id":"30000000-0000-4000-8000-000000000010","type":"folder_assignment","category_id":"new-category","base_present":false,"base_value":null,"action":"set","folder_id":"f-assigned"}
+
   ]'::jsonb);
-  IF (result->>'applied')::integer <> 8 THEN RAISE EXCEPTION 'folder/order/log operations not all applied: %', result; END IF;
+  IF (result->>'applied')::integer <> 10 THEN RAISE EXCEPTION 'folder/order/log operations not all applied: %', result; END IF;
   SELECT payload INTO state FROM public.map_state WHERE id='main';
   IF (SELECT array_agg(value->>'id' ORDER BY ord) FROM jsonb_array_elements(state->'categoryFolders') WITH ORDINALITY AS x(value,ord))
-      <> ARRAY['f2','fl','f1','fr'] THEN
+      <> ARRAY['f2','fl','f1','fr','f-assigned'] THEN
     RAISE EXCEPTION 'folder order did not retain remote folder: %', state->'categoryFolders';
   END IF;
   IF (SELECT array_agg(value#>>'{}' ORDER BY ord) FROM jsonb_array_elements(state->'categoryOrder') WITH ORDINALITY AS x(value,ord))
@@ -221,7 +224,7 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '40001' THEN
     NULL;
   END;
-  IF (SELECT payload#>>'{categoryFolderAssignments,medical}' FROM public.map_state WHERE id='main') IS NOT NULL THEN
+  IF (SELECT payload#>>'{categoryFolderAssignments,deleted-category}' FROM public.map_state WHERE id='main') IS NOT NULL THEN
     RAISE EXCEPTION 'invalid folder assignment was persisted';
   END IF;
 END $$;
