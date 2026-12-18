@@ -435,3 +435,9 @@ button{color:inherit}
 .pointMoveToggle input:checked+.pointMoveToggle__switch:after{transform:translateX(14px);background:#fff}
 .pointMoveToggle input:focus-visible+.pointMoveToggle__switch{outline:2px solid #c09cf1;outline-offset:3px}
 .changeEntry__action{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+
+
+/* Map marker clustering control */
+.buzmapZoomMotion{display:flex;flex-direction:column}
+.buzmapZoomMotion__button{border-bottom:1px solid rgba(202,174,255,.1)}
+.buzmapZoomMotion__button:last-child{border-bottom:0}
