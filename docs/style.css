@@ -467,3 +467,17 @@ button{color:inherit}
 .imageUploadProgress--done span{left:0;width:100%;background:#65bd86;animation:none}
 .imageUploadProgress--error span{left:0;width:100%;background:#d66b80;animation:none}
 @keyframes imageUploadIndeterminate{0%{left:-42%}100%{left:100%}}
+
+.globalSaveProgress{position:fixed;z-index:15000;left:50%;bottom:22px;transform:translate(-50%,18px);width:min(440px,calc(100vw - 32px));padding:13px 16px 14px;border:1px solid rgba(220,205,245,.22);border-radius:14px;background:rgba(22,18,30,.97);box-shadow:0 12px 40px rgba(0,0,0,.42);opacity:0;pointer-events:none;transition:opacity .2s ease,transform .2s ease;color:#f5efff}
+.globalSaveProgress--visible{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.globalSaveProgress__top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:9px;font-size:12px;font-weight:650}
+.globalSaveProgress__percent{font-variant-numeric:tabular-nums;white-space:nowrap}
+.globalSaveProgress__track{height:8px;overflow:hidden;border-radius:99px;background:#302a38}
+.globalSaveProgress__track span{display:block;width:0;height:100%;border-radius:inherit;background:#d94b55;transition:width .18s linear}
+.globalSaveProgress--success .globalSaveProgress__track span{background:#43b875}
+.globalSaveProgress--error .globalSaveProgress__track span{background:#d94b55}
+.globalSaveProgress--success .globalSaveProgress__message{color:#8fe0ad}
+.globalSaveProgress--error .globalSaveProgress__message{color:#ff9aa5}
+.globalSaveProgress__retry{display:block;margin:10px 0 0 auto;padding:6px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer}
+.globalSaveProgress__retry[hidden]{display:none}
+@media(max-width:600px){.globalSaveProgress{bottom:12px}}
