@@ -439,10 +439,10 @@ try {
       .eq("kind", "edit")
       .eq("point_id", "ci-point")
       .eq("status", "pending")
-      .contains("loot_items", ["Browser suggested ore"])
-      .limit(1);
+      .order("created_at", { ascending: false })
+      .limit(10);
     assert.ifError(error);
-    return data?.[0] || null;
+    return data?.find(item => Array.isArray(item.loot_items) && item.loot_items.includes("Browser suggested ore")) || null;
   }, 15000);
   assert.equal(editProposal.status, "pending");
   assert.ok(editProposal.loot_items.includes("Browser suggested ore"));
