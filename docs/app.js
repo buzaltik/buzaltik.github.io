@@ -1505,15 +1505,29 @@ function rebaseQueuedMapOperations(remotePayload, operations) {
     operation.operation_id = crypto.randomUUID();
     if (operation.type === "point_patch") {
       const point = (projected.points || []).find(item => item.id === operation.point_id);
-      if (!point) continue;
-      operation.base = {};
-      operation.base_present = [];
+      if (!point) {
+        if (!operation.base_point || typeof operation.base_point !== "object") continue;
+        const restoredPoint = JSON.parse(JSON.stringify(operation.base_point));
+        for (const [key, value] of Object.entries(operation.changes || {})) {
+          if ((operation.remove || []).includes(key)) delete restoredPoint[key];
+          else restoredPoint[key] = value;
+        }
+        operation.type = "point_add";
+        operation.point = restoredPoint;
+        delete operation.point_id;
+        delete operation.base;
+        delete operation.base_present;
+        delete operation.remove;
+      } else {
+        operation.base = {};
+        operation.base_present = [];
       for (const key of Object.keys(operation.changes || {})) {
         const present = Object.prototype.hasOwnProperty.call(point, key);
         if (present) {
           operation.base_present.push(key);
           operation.base[key] = point[key];
         }
+      }
       }
     } else if (operation.type === "point_delete") {
       const point = (projected.points || []).find(item => item.id === operation.point_id);
@@ -1601,7 +1615,7 @@ function buildMapOperations(base, next) {
       if (!hasNext) remove.push(key);
       if (hadBase) baseFields[key] = previous[key];
     }
-    if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "point_patch", point_id: id, base: baseFields, base_present: basePresent, remove, changes });
+    if (Object.keys(changes).length) operations.push({ operation_id: crypto.randomUUID(), type: "point_patch", point_id: id, base_point: previous, base: baseFields, base_present: basePresent, remove, changes });
   }
   for (const [id, point] of beforePoints) if (!afterPoints.has(id)) operations.push({ operation_id: crypto.randomUUID(), type: "point_delete", point_id: id, base_point: point });
 
