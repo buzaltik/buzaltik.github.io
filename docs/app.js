@@ -3282,7 +3282,10 @@ async function openMapConflictResolver() {
     try {
       const latest = await fetchCloudMapState();
       if (!latest) throw new Error("Не удалось получить общую версию карты.");
-      const queued = await hydrateMapOperationQueue();
+      const storedQueue = await hydrateMapOperationQueue();
+      // Conflict draft is a second recovery copy. Fall back to it if browser
+      // storage retained the draft but the operation queue itself was lost.
+      const queued = storedQueue.length ? storedQueue : operations;
       const rebased = rebaseQueuedMapOperations(latest, queued);
       await writeMapOperationQueue(rebased);
       cloudSyncedPayload = JSON.parse(JSON.stringify(latest));
