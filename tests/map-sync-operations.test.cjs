@@ -11,8 +11,8 @@ assert.ok(start >= 0 && end > start, "operation helpers must be present in docs/
 
 let sequence = 0;
 const sandbox = { crypto: { randomUUID: () => `test-op-${++sequence}` } };
-vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, hasPendingCategoryConfigChanges, resolveEditorMode };`, sandbox);
-const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, hasPendingCategoryConfigChanges, resolveEditorMode } = sandbox.mapSyncTestApi;
+vm.runInNewContext(`${source.slice(start, end)}\nglobalThis.mapSyncTestApi = { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, hasPendingCategoryConfigChanges, mergePointEditorDraft, resolveEditorMode };`, sandbox);
+const { buildMapOperations, applyMapOperationsToPayload, rebaseQueuedMapOperations, collectUnqueuedLocalChanges, normalizeMapOperationQueueRecord, selectMapOperationQueueRecord, hasPendingMapSyncChanges, hasPendingCategoryConfigChanges, mergePointEditorDraft, resolveEditorMode } = sandbox.mapSyncTestApi;
 const clone = value => JSON.parse(JSON.stringify(value));
 
 test("an authorized editor stays in editor mode after a same-account auth refresh", () => {
@@ -107,6 +107,43 @@ test("normalization-only differences do not create point operations", () => {
     points: [{ id: "p1", name: "", desc: "", category: "building", x: 10, y: 20, loot: ["A", "B"] }]
   };
   assert.equal(buildMapOperations(base, normalized).length, 0);
+});
+
+test("point editor applies only fields changed in the open form onto the latest Realtime point", () => {
+  const initial = { id: "p1", name: "Old name", desc: "Old description", category: "building", loot: ["A"] };
+  const latest = { id: "p1", name: "Old name", desc: "Remote description", category: "building", loot: ["A", "B"], markerIcon: "remote-icon" };
+  const result = mergePointEditorDraft(latest, initial, {
+    name: "New name", desc: "Old description", category: "building",
+    descriptionImage: null, markerIcon: null, loot: ["A"]
+  });
+  assert.deepEqual(clone(result.changedFields), ["name"]);
+  assert.deepEqual(clone(result.point), {
+    id: "p1", name: "New name", desc: "Remote description", category: "building",
+    loot: ["A", "B"], markerIcon: "remote-icon"
+  });
+});
+
+test("point editor detects a same-field Realtime conflict instead of silently overwriting it", () => {
+  const initial = { id: "p1", desc: "Before", category: "building", name: "" };
+  const latest = { id: "p1", desc: "Remote description", category: "building", name: "" };
+  const result = mergePointEditorDraft(latest, initial, {
+    name: "", desc: "My description", category: "building",
+    descriptionImage: null, markerIcon: null, loot: []
+  });
+  assert.deepEqual(clone(result.conflicts), ["desc"]);
+  assert.equal(result.point.desc, "Remote description");
+});
+
+test("point editor does not lose edits when the open point object was replaced by Realtime", () => {
+  const initial = { id: "p1", name: "Old", desc: "Before", category: "building", loot: [], descriptionImage: null, markerIcon: null };
+  const latest = { id: "p1", name: "Remote name", desc: "Before", category: "building", loot: [], descriptionImage: null, markerIcon: null };
+  const result = mergePointEditorDraft(latest, initial, {
+    name: "Old", desc: "My edit", category: "building",
+    descriptionImage: null, markerIcon: null, loot: []
+  });
+  assert.deepEqual(clone(result.changedFields), ["desc"]);
+  assert.equal(result.point.desc, "My edit");
+  assert.equal(result.point.name, "Remote name");
 });
 
 test("different fields of the same point combine without overwriting", () => {

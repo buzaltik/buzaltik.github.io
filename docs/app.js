@@ -1935,6 +1935,28 @@ function buildMapOperations(base, next) {
   });
   return operations;
 }
+function mergePointEditorDraft(latestPoint, initialPoint, draft) {
+  if (!latestPoint || !initialPoint || !draft) return { point: latestPoint, changedFields: [], conflicts: [] };
+  const point = { ...latestPoint };
+  const changedFields = [];
+  const conflicts = [];
+  for (const field of ["name", "desc", "category", "descriptionImage", "markerIcon", "loot"]) {
+    const initialValue = initialPoint[field] ?? (field === "loot" ? [] : null);
+    const latestValue = latestPoint[field] ?? (field === "loot" ? [] : null);
+    const draftValue = draft[field] ?? (field === "loot" ? [] : null);
+    const localChanged = JSON.stringify(initialValue) !== JSON.stringify(draftValue);
+    const remoteChanged = JSON.stringify(initialValue) !== JSON.stringify(latestValue);
+    if (!localChanged) continue;
+    if (remoteChanged && JSON.stringify(latestValue) !== JSON.stringify(draftValue)) {
+      conflicts.push(field);
+      continue;
+    }
+    point[field] = field === "loot" ? [...draftValue] : draftValue;
+    changedFields.push(field);
+  }
+  return { point, changedFields, conflicts };
+}
+
 function resolveEditorMode(previousUserId, nextUserId, wasAdmin, editorAuthorized, enterEditor) {
   if (!editorAuthorized) return false;
   if (enterEditor) return true;
@@ -2350,6 +2372,10 @@ function applyCloudMapPayload(payload) {
 }
 
 async function hydrateCloudAssets(payload) {
+  // Realtime can hydrate assets after every acknowledged save. Preserve the
+  // user's viewport across the entire async hydration, not just individual
+  // overlay replacements (which may happen after image-size lookup).
+  const previousView = mapOverlay ? { center: map.getCenter(), zoom: map.getZoom() } : null;
   if (payload.mapBackground !== "mapBackground") {
     assetCache.delete("mapBackground");
     setMapImage("map.webp", 3734, 5600);
@@ -2373,6 +2399,11 @@ async function hydrateCloudAssets(payload) {
   if (mapUrl) {
     const { width, height } = await getImageSize(mapUrl);
     setMapImage(mapUrl, width, height);
+  }
+  // Final restoration wins over any intermediate fitBounds from map/image
+  // replacement and protects against a save-triggered Realtime refresh.
+  if (previousView && mapOverlay) {
+    map.setView(previousView.center, previousView.zoom, { animate: false });
   }
 }
 
@@ -5323,6 +5354,7 @@ function openPointEditor(pointId) {
     initialItems: p.loot
   });
 
+  const initialPoint = JSON.parse(JSON.stringify(p));
   let selectedDescriptionImage = currentDescriptionImage;
   let selectedMarkerIcon = currentMarkerIcon;
   document.getElementById("pDescriptionImageFile")?.addEventListener("change", async (event) => {
@@ -5380,13 +5412,31 @@ function openPointEditor(pointId) {
     button.disabled = true;
     const originalLabel = button.textContent;
     button.textContent = "Сохраняю…";
-    p.name = String(document.getElementById("pName")?.value || "").trim();
-    p.desc = String(document.getElementById("pDesc")?.value || "").trim();
-    p.category = String(document.getElementById("pCategory")?.value || "building").trim() || "building";
-    p.descriptionImage = selectedDescriptionImage || null;
-    p.markerIcon = selectedMarkerIcon || null;
-    p.loot = lootPicker.getItems();
-    enabledCategories.add(p.category);
+    const latestPointIndex = rawPoints.findIndex(point => point.id === pointId);
+    if (latestPointIndex < 0) {
+      button.disabled = false;
+      button.textContent = originalLabel;
+      alert("Эта метка была удалена другим редактором. Закройте окно и обновите карту.");
+      return;
+    }
+    const latestPoint = rawPoints[latestPointIndex];
+    const mergedDraft = mergePointEditorDraft(latestPoint, initialPoint, {
+      name: String(document.getElementById("pName")?.value || "").trim(),
+      desc: String(document.getElementById("pDesc")?.value || "").trim(),
+      category: String(document.getElementById("pCategory")?.value || "building").trim() || "building",
+      descriptionImage: selectedDescriptionImage || null,
+      markerIcon: selectedMarkerIcon || null,
+      loot: lootPicker.getItems()
+    });
+    if (mergedDraft.conflicts.length) {
+      button.disabled = false;
+      button.textContent = originalLabel;
+      const labels = { name: "названии", desc: "описании", category: "категории", descriptionImage: "картинке описания", markerIcon: "иконке", loot: "списке ресурсов" };
+      alert("Эту метку одновременно изменил другой редактор в поле: " + mergedDraft.conflicts.map(field => labels[field] || field).join(", ") + ". Скопируйте свой текст, закройте окно и откройте метку заново, чтобы выбрать актуальную версию.");
+      return;
+    }
+    rawPoints[latestPointIndex] = mergedDraft.point;
+    enabledCategories.add(mergedDraft.point.category);
     saveLocalState();
     buildCategories(rawPoints);
     applyFiltersAndRender();
