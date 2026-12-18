@@ -1655,8 +1655,13 @@ function applyMapOperationsToPayload(base, operations) {
 function rebaseQueuedMapOperations(remotePayload, operations) {
   let projected = JSON.parse(JSON.stringify(remotePayload || {}));
   const rebased = [];
+  const pointIdRemap = new Map();
   for (const original of operations || []) {
     const operation = JSON.parse(JSON.stringify(original));
+    if (operation.point_id && pointIdRemap.has(operation.point_id)) {
+      operation.point_id = pointIdRemap.get(operation.point_id);
+      if (operation.base_point) operation.base_point.id = operation.point_id;
+    }
     // Explicit conflict resolution is a new intent. Give it a new id so an
     // earlier successful partial batch cannot cause the chosen override to be
     // mistaken for an already-applied request by the idempotency ledger.
@@ -1666,6 +1671,7 @@ function rebaseQueuedMapOperations(remotePayload, operations) {
       if (!point) {
         if (!operation.base_point || typeof operation.base_point !== "object") continue;
         const restoredPoint = JSON.parse(JSON.stringify(operation.base_point));
+        restoredPoint.id = operation.point_id;
         for (const [key, value] of Object.entries(operation.changes || {})) {
           if ((operation.remove || []).includes(key)) delete restoredPoint[key];
           else restoredPoint[key] = value;
@@ -1692,9 +1698,14 @@ function rebaseQueuedMapOperations(remotePayload, operations) {
       if (!point) continue;
       operation.base_point = point;
     } else if (operation.type === "point_add") {
-      const existing = (projected.points || []).find(item => item.id === operation.point?.id);
+      const originalPointId = operation.point?.id;
+      const existing = (projected.points || []).find(item => item.id === originalPointId);
       if (existing && JSON.stringify(existing) === JSON.stringify(operation.point)) continue;
-      if (existing) operation.point.id = crypto.randomUUID();
+      if (existing) {
+        const replacementPointId = crypto.randomUUID();
+        pointIdRemap.set(originalPointId, replacementPointId);
+        operation.point.id = replacementPointId;
+      }
     } else if (operation.type === "category_meta_patch") {
       const entry = projected.categoryMeta?.[operation.category_id] || {};
       operation.base_values = {};
