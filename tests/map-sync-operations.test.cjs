@@ -136,14 +136,14 @@ test("point editor detects a same-field Realtime conflict instead of silently ov
 
 test("point editor does not lose edits when the open point object was replaced by Realtime", () => {
   const initial = { id: "p1", name: "Old", desc: "Before", category: "building", loot: [], descriptionImage: null, markerIcon: null };
-  const latest = { id: "p1", name: "Old", desc: "Remote edit", category: "building", loot: [], descriptionImage: null, markerIcon: null };
+  const latest = { id: "p1", name: "Remote name", desc: "Before", category: "building", loot: [], descriptionImage: null, markerIcon: null };
   const result = mergePointEditorDraft(latest, initial, {
     name: "Old", desc: "My edit", category: "building",
     descriptionImage: null, markerIcon: null, loot: []
   });
   assert.deepEqual(clone(result.changedFields), ["desc"]);
   assert.equal(result.point.desc, "My edit");
-  assert.equal(result.point.name, "Old");
+  assert.equal(result.point.name, "Remote name");
 });
 
 test("different fields of the same point combine without overwriting", () => {
