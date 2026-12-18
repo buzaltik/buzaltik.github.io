@@ -1,0 +1,239 @@
+name: Map sync syntax checks
+
+on:
+  push:
+    branches:
+      - "feature/operation-based-map-sync-v2"
+    paths:
+      - "docs/app.js"
+      - "supabase/migrations/**"
+      - "tests/**"
+      - ".github/workflows/map-sync-check.yml"
+  pull_request:
+    paths:
+      - "docs/app.js"
+      - "supabase/migrations/**"
+      - "tests/**"
+      - ".github/workflows/map-sync-check.yml"
+
+jobs:
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check application JavaScript syntax
+        run: node --check docs/app.js
+      - name: Run synchronization unit tests
+        run: node --test tests/map-sync-operations.test.cjs
+
+  migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Parse migration with PostgreSQL and PL/pgSQL grammar
+        run: |
+          python -m pip install --disable-pip-version-check pglast
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql, parse_plpgsql
+          paths = sorted(Path("supabase/migrations").glob("*.sql"))
+          if not paths:
+              raise SystemExit("No Supabase migrations found")
+          for path in paths:
+              sql = path.read_text()
+              parse_sql(sql)
+              parse_plpgsql(sql)
+              print(f"SQL and PL/pgSQL grammar passed: {path}")
+          PY
+      - name: Check migration invariants
+        run: |
+          grep -q "for update" supabase/migrations/20261218000003_map_operations.sql
+          grep -q "map_applied_operations" supabase/migrations/20261218000003_map_operations.sql
+          grep -q "MAP_FIELD_CONFLICT" supabase/migrations/20261218000003_map_operations.sql
+          grep -q "MAP_POINT_MISSING_CONFLICT" supabase/migrations/20261218000003_map_operations.sql
+          grep -q "expected point missing conflict was not raised" tests/map-sync-integration.sql
+          grep -Fq 'END $$;' tests/map-sync-integration.sql
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Apply migration and run PostgreSQL integration tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: |
+          # Verify the real baseline-to-sync migration chain in a fresh database.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE DATABASE baseline_migration_test;"
+          BASELINE_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/baseline_migration_test
+          psql "$BASELINE_DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f tests/map-sync-baseline-bootstrap.sql \
+            -f supabase/migrations/20261215000000_initial_schema.sql \
+            -f supabase/migrations/20261218000002_map_state_revision.sql \
+            -f supabase/migrations/20261218000003_map_operations.sql \
+            -f tests/map-sync-baseline-integration.sql
+
+          # Run focused operation and concurrency tests in a separate clean database.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f tests/map-sync-bootstrap.sql \
+            -f supabase/migrations/20261218000003_map_operations.sql \
+            -f tests/map-sync-integration.sql
+
+          # Reset a point for the two-session concurrency test.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            UPDATE public.map_state
+               SET payload = jsonb_set(payload, '{points}',
+                 '[{\"id\":\"p1\",\"name\":\"Base\",\"desc\":\"Initial\",\"category\":\"medical\",\"x\":10,\"y\":20,\"loot\":[\"A\"]}]'::jsonb, true)
+             WHERE id = 'main';
+          "
+
+          # Session A takes the row lock and updates the point. Wait until it is
+          # visibly sleeping while holding the lock, then let editor B submit a
+          # stale field patch against the same row.
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/map-sync-concurrency-editor-a.sql &
+          EDITOR_A_PID=$!
+          LOCK_READY=0
+          for attempt in $(seq 1 50); do
+            ACTIVE_LOCK_HOLDER=$(psql "$DATABASE_URL" -At -c "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%pg_sleep(2)%';")
+            if [ "$ACTIVE_LOCK_HOLDER" -ge 1 ]; then LOCK_READY=1; break; fi
+            sleep 0.1
+          done
+          if [ "$LOCK_READY" -ne 1 ]; then
+            echo "Editor A did not acquire the map row lock in time"
+            wait "$EDITOR_A_PID"
+            exit 1
+          fi
+
+          set +e
+          EDITOR_B_OUTPUT=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/map-sync-concurrency-editor-b.sql 2>&1)
+          EDITOR_B_STATUS=$?
+          set -e
+          printf '%s\\n' "$EDITOR_B_OUTPUT"
+          if [ "$EDITOR_B_STATUS" -eq 0 ] || ! printf '%s' "$EDITOR_B_OUTPUT" | grep -q 'MAP_FIELD_CONFLICT:p1:name'; then
+            echo "Editor B did not receive the expected same-field conflict"
+            wait "$EDITOR_A_PID"
+            exit 1
+          fi
+          wait "$EDITOR_A_PID"
+
+          FINAL_POINT_NAME=$(psql "$DATABASE_URL" -At -c "SELECT payload#>>'{points,0,name}' FROM public.map_state WHERE id='main';")
+          if [ "$FINAL_POINT_NAME" != "Editor A" ]; then
+            echo "Concurrent update did not preserve editor A value; found: $FINAL_POINT_NAME"
+            exit 1
+          fi
+
+  supabase-local:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: supabase/setup-cli@v1
+        with:
+          version: "3.7.0"
+      - name: Install Supabase client and browser test runtime
+        run: |
+          npm install --no-save --no-package-lock @supabase/supabase-js playwright
+          npx playwright install --with-deps chromium
+      - name: Create isolated local Supabase config
+        run: |
+          mkdir -p .supabase-ci/supabase
+          cp -R supabase/migrations .supabase-ci/supabase/
+          cat > .supabase-ci/supabase/config.toml <<'EOF'
+          project_id = "atlas-local-ci"
+
+          [api]
+          port = 54321
+          schemas = ["public", "graphql_public"]
+          extra_search_path = ["public", "extensions"]
+          max_rows = 1000
+
+          [db]
+          port = 54322
+          major_version = 17
+
+          [auth]
+          enabled = true
+          site_url = "http://127.0.0.1:3000"
+          additional_redirect_urls = ["http://127.0.0.1:3000"]
+          jwt_expiry = 3600
+
+          enable_signup = true
+
+          [auth.email]
+          enabled = true
+          enable_confirmations = false
+
+          [storage]
+          enabled = true
+          file_size_limit = "15MiB"
+
+          [realtime]
+          enabled = true
+          EOF
+      - name: Start local Supabase and apply every repository migration
+        run: |
+          cd .supabase-ci
+          supabase start --exclude studio,logflare,vector,supavisor,mailpit,postgres-meta,edge-runtime
+          supabase db reset --local --yes
+          eval "$(supabase status -o env)"
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT pubname, schemaname, tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' ORDER BY schemaname, tablename;"
+          psql "$DB_URL" -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'map_state') THEN RAISE EXCEPTION 'public.map_state is missing from supabase_realtime publication'; END IF; END \$\$;"
+          {
+            echo "API_URL=$API_URL"
+            echo "DB_URL=$DB_URL"
+            echo "ANON_KEY=$ANON_KEY"
+            echo "SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const config = {
+            url: process.env.API_URL,
+            publishableKey: process.env.ANON_KEY
+          };
+          fs.writeFileSync("../docs/supabase-config.js",
+            "window.PUTEVOY_SUPABASE = " + JSON.stringify(config) + ";\n");
+          NODE
+      - name: Test two real Auth users, granular writes, conflict handling, Storage and Realtime
+        run: |
+          node tests/supabase-local-smoke.mjs || {
+            echo "Local Supabase smoke test failed; collecting database and Realtime diagnostics."
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT pubname, pubinsert, pubupdate, pubdelete, pubtruncate FROM pg_publication ORDER BY pubname;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT c.relname, c.relreplident FROM pg_class c WHERE c.oid = 'public.map_state'::regclass;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT slot_name, slot_type, plugin, active, restart_lsn, confirmed_flush_lsn FROM pg_replication_slots ORDER BY slot_name;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT application_name, state, sent_lsn, write_lsn, flush_lsn, replay_lsn FROM pg_stat_replication;" || true
+            psql "$DB_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS active_realtime_postgres_subscriptions FROM realtime.subscription;" || true
+            docker ps -a --format '{{.Names}}' | grep -E 'realtime|db_' | while read -r container; do
+              echo "===== $container ====="
+              docker logs --tail 350 "$container" 2>&1 | grep -Ei 'error|warn|replication|publication|slot|postgres|tenant|subscribe|change' | tail -n 120 || true
+            done
+            exit 1
+          }
+      - name: Test the actual Atlas page in two browser editor sessions
+        run: node tests/supabase-browser-smoke.mjs
+      - name: Stop temporary local Supabase stack
+        if: always()
+        run: |
+          if command -v supabase >/dev/null 2>&1 && [ -f .supabase-ci/supabase/config.toml ]; then
+            cd .supabase-ci
+            supabase stop --no-backup || true
+          fi

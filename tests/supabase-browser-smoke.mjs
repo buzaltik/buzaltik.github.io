@@ -1,0 +1,411 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { readFile, writeFile, mkdir, unlink } from "node:fs/promises";
+import { resolve, extname, sep } from "node:path";
+import { createClient } from "@supabase/supabase-js";
+import { chromium } from "playwright";
+
+const apiUrl = process.env.API_URL;
+const anonKey = process.env.ANON_KEY;
+const serviceRoleKey = process.env.SERVICE_ROLE_KEY;
+assert.ok(apiUrl && anonKey && serviceRoleKey, "Supabase local environment is incomplete");
+
+const runId = randomUUID();
+const password = `Atlas-E2E-${randomUUID()}-aA9!`;
+const ownerEmail = `atlas-browser-owner-${runId}@example.test`;
+const editorEmail = `atlas-browser-editor-${runId}@example.test`;
+const ownerNickname = `Owner${runId.slice(0, 8)}`;
+const editorNickname = `Editor${runId.slice(0, 8)}`;
+
+const admin = createClient(apiUrl, serviceRoleKey, {
+  auth: { autoRefreshToken: false, persistSession: false }
+});
+
+const docsRoot = resolve(process.cwd(), "docs");
+const indexPath = resolve(docsRoot, "index.html");
+const vendorDir = resolve(docsRoot, "vendor");
+const vendorBundlePath = resolve(vendorDir, "supabase.js");
+const originalIndexHtml = await readFile(indexPath, "utf8");
+const configPath = resolve(docsRoot, "supabase-config.js");
+const originalSupabaseConfig = await readFile(configPath, "utf8");
+// Write the local endpoint and key in this process so the browser test does not
+// depend on a previous Actions step having modified the checked-out config file.
+await writeFile(configPath, `window.PUTEVOY_SUPABASE = ${JSON.stringify({
+  url: apiUrl,
+  publishableKey: anonKey
+})};\n`);
+const supabaseUmdPath = resolve(process.cwd(), "node_modules/@supabase/supabase-js/dist/umd/supabase.js");
+const supabaseUmd = await readFile(supabaseUmdPath, "utf8");
+const cdnSupabaseTag = '<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>';
+assert.ok(originalIndexHtml.includes(cdnSupabaseTag), "Atlas index must include its Supabase client script");
+await mkdir(vendorDir, { recursive: true });
+await writeFile(vendorBundlePath, supabaseUmd);
+await writeFile(indexPath, originalIndexHtml.replace(
+  cdnSupabaseTag,
+  '<script src="./vendor/supabase.js"></script>'
+));
+
+const mimeTypes = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".webp": "image/webp",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".ico": "image/x-icon"
+};
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url || "/", "http://127.0.0.1:8000");
+    const pathname = decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname);
+    const filePath = resolve(docsRoot, `.${pathname}`);
+    if (filePath !== docsRoot && !filePath.startsWith(docsRoot + sep)) {
+      res.writeHead(403).end("Forbidden");
+      return;
+    }
+    const body = await readFile(filePath);
+    res.writeHead(200, {
+      "Content-Type": mimeTypes[extname(filePath).toLowerCase()] || "application/octet-stream",
+      "Cache-Control": "no-store"
+    });
+    res.end(body);
+  } catch {
+    res.writeHead(404).end("Not found");
+  }
+});
+
+let browser;
+let ownerId;
+let editorId;
+let ownerPage;
+let editorPage;
+
+async function createConfirmedUser(email) {
+  const { data, error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true
+  });
+  assert.ifError(error);
+  assert.ok(data.user?.id, `Auth did not create ${email}`);
+  return data.user.id;
+}
+
+async function readMapState() {
+  const { data, error } = await admin
+    .from("map_state")
+    .select("payload,revision")
+    .eq("id", "main")
+    .single();
+  assert.ifError(error);
+  return data;
+}
+
+async function waitFor(description, check, timeoutMs = 15000) {
+  const started = Date.now();
+  let lastError = null;
+  while (Date.now() - started < timeoutMs) {
+    try {
+      const result = await check();
+      if (result) return result;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw new Error(`Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`);
+}
+
+async function signInAsEditor(page, userId, email) {
+  await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
+  await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
+  await page.waitForFunction(() => typeof openAuthModal === "function", null, { timeout: 20000 });
+  const runtime = await page.evaluate(() => ({
+    configLoaded: Boolean(window.PUTEVOY_SUPABASE?.url && window.PUTEVOY_SUPABASE?.publishableKey),
+    supabaseGlobalLoaded: typeof window.supabase?.createClient === "function",
+    supabaseClientReady: typeof supabaseClient !== "undefined" && Boolean(supabaseClient),
+    authHandlerReady: typeof openAuthModal === "function"
+  }));
+  assert.ok(runtime.supabaseClientReady,
+    `Atlas Supabase client did not initialize in the browser: ${JSON.stringify(runtime)}`);
+  await page.locator("#authGateLogin").click();
+  const emailField = page.locator("#authEmail");
+  const formOpened = await emailField.waitFor({ state: "visible", timeout: 10000 }).then(() => true).catch(() => false);
+  if (!formOpened) {
+    const diagnostic = await page.evaluate(() => ({
+      modalExists: Boolean(document.getElementById("adminModal")),
+      modalVisible: document.getElementById("adminModal")?.getAttribute("aria-hidden") === "false",
+      modalTitle: document.getElementById("adminModalTitle")?.textContent || "",
+      modalBody: document.getElementById("adminModalBody")?.innerText?.slice(0, 500) || "",
+      authEmailExists: Boolean(document.getElementById("authEmail")),
+      authGateVisible: document.getElementById("authGate")?.getAttribute("aria-hidden") === "false",
+      supabaseClientReady: typeof supabaseClient !== "undefined" && Boolean(supabaseClient)
+    }));
+    throw new Error(`Atlas login form did not open after clicking its login button: ${JSON.stringify(diagnostic)}`);
+  }
+  await emailField.fill(email);
+  await page.locator("#authPassword").fill(password);
+  await page.locator("#authSubmit").click();
+
+  await page.waitForFunction(expectedId => (
+    typeof currentUser !== "undefined"
+    && currentUser?.id === expectedId
+    && editorAuthorized === true
+    && cloudReady === true
+  ), userId, { timeout: 30000 });
+
+  await page.locator("#adminToggle").click();
+  await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+}
+
+async function editMapField(page, field, value) {
+  return page.evaluate(async ({ field, value }) => {
+    if (!editorAuthorized || !isAdmin || !cloudReady) {
+      throw new Error("Editor is not ready to save map changes");
+    }
+    const point = rawPoints.find(item => item.id === "ci-point");
+    if (!point) throw new Error("The shared CI point is missing in the browser map");
+    point[field] = value;
+    saveLocalState();
+    clearTimeout(cloudSaveTimer);
+    cloudSaveTimer = null;
+    return await saveCloudState();
+  }, { field, value });
+}
+
+async function readBrowserPoint(page) {
+  return page.evaluate(() => {
+    const point = rawPoints.find(item => item.id === "ci-point");
+    return point ? { name: point.name, desc: point.desc, isAdmin, editorAuthorized } : null;
+  });
+}
+
+try {
+  const userIds = await Promise.all([
+    createConfirmedUser(ownerEmail),
+    createConfirmedUser(editorEmail)
+  ]);
+  [ownerId, editorId] = userIds;
+
+  const { error: ownerRoleError } = await admin
+    .from("map_editors")
+    .insert({ user_id: ownerId, role: "owner" });
+  assert.ifError(ownerRoleError);
+
+  const { error: approvalError } = await admin
+    .from("map_access_requests")
+    .upsert({
+      user_id: editorId,
+      status: "approved",
+      reviewed_at: new Date().toISOString(),
+      reviewed_by: ownerId
+    });
+  assert.ifError(approvalError);
+
+  const { error: editorRoleError } = await admin
+    .from("map_editors")
+    .insert({ user_id: editorId, role: "editor" });
+  assert.ifError(editorRoleError);
+
+  const { error: profilesError } = await admin.from("map_profiles").upsert([
+    { user_id: ownerId, nickname: ownerNickname },
+    { user_id: editorId, nickname: editorNickname }
+  ], { onConflict: "user_id" });
+  assert.ifError(profilesError);
+
+  const initialPayload = {
+    format: "putevoy-atlas-state-v1",
+    points: [{
+      id: "ci-point",
+      name: "Browser baseline name",
+      desc: "Browser baseline description",
+      category: "medical",
+      x: 40,
+      y: 40,
+      loot: []
+    }],
+    categoryOrder: ["medical"],
+    categoryMeta: { medical: { title: "Medical" } },
+    lootCatalog: [],
+    categoryFolders: [{ id: "folder-ci", name: "Browser CI folder" }],
+    categoryFolderAssignments: { medical: "folder-ci" },
+    changeLog: [],
+    mapBackground: null
+  };
+  const { error: stateError } = await admin.from("map_state").upsert({
+    id: "main",
+    payload: initialPayload,
+    revision: 1
+  });
+  assert.ifError(stateError);
+
+  server.listen(8000, "127.0.0.1");
+  await waitFor("the local Atlas web server", async () => {
+    const response = await fetch("http://127.0.0.1:8000/");
+    return response.ok;
+  });
+
+  browser = await chromium.launch({ headless: true });
+  const ownerContext = await browser.newContext();
+  const editorContext = await browser.newContext();
+  ownerPage = await ownerContext.newPage();
+  editorPage = await editorContext.newPage();
+
+  const pageErrors = [];
+  ownerPage.on("pageerror", error => pageErrors.push(`owner: ${error.message}`));
+  editorPage.on("pageerror", error => pageErrors.push(`editor: ${error.message}`));
+
+  await Promise.all([
+    signInAsEditor(ownerPage, ownerId, ownerEmail),
+    signInAsEditor(editorPage, editorId, editorEmail)
+  ]);
+
+  await Promise.all([
+    ownerPage.evaluate(() => openPointEditor("ci-point")),
+    editorPage.evaluate(() => openPointEditor("ci-point"))
+  ]);
+  await Promise.all([
+    ownerPage.locator("#pName").fill("Owner browser edit"),
+    editorPage.locator("#pDesc").fill("Editor browser edit")
+  ]);
+
+  await Promise.all([
+    ownerPage.locator("#pSaveBtn").click(),
+    editorPage.locator("#pSaveBtn").click()
+  ]);
+
+  const mergedState = await waitFor("both browser edits to merge in the shared map", async () => {
+    const state = await readMapState();
+    const point = state.payload.points.find(item => item.id === "ci-point");
+    return point?.name === "Owner browser edit" && point?.desc === "Editor browser edit"
+      ? state
+      : null;
+  }, 20000);
+  assert.equal(mergedState.payload.points[0].name, "Owner browser edit");
+  assert.equal(mergedState.payload.points[0].desc, "Editor browser edit");
+
+  await Promise.all([
+    ownerPage.waitForFunction(() => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      return point?.desc === "Editor browser edit";
+    }, null, { timeout: 15000 }),
+    editorPage.waitForFunction(() => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      return point?.name === "Owner browser edit";
+    }, null, { timeout: 15000 })
+  ]);
+
+  await waitFor("browser operation queues to clear", async () => {
+    const [ownerQueue, editorQueue] = await Promise.all([
+      ownerPage.evaluate(() => readMapOperationQueue().length),
+      editorPage.evaluate(() => readMapOperationQueue().length)
+    ]);
+    return ownerQueue === 0 && editorQueue === 0;
+  });
+
+  // Also exercise a true same-field collision through the actual editor UI.
+  // One editor must retain its local operation and be offered an explicit
+  // resolution instead of silently overwriting the first accepted write.
+  const beforeSameFieldConflict = await readMapState();
+  await Promise.all([
+    ownerPage.evaluate(() => openPointEditor("ci-point")),
+    editorPage.evaluate(() => openPointEditor("ci-point"))
+  ]);
+  await Promise.all([
+    ownerPage.locator("#pName").fill("Owner same-field edit"),
+    editorPage.locator("#pName").fill("Editor same-field edit")
+  ]);
+  await Promise.all([
+    ownerPage.locator("#pSaveBtn").click(),
+    editorPage.locator("#pSaveBtn").click()
+  ]);
+
+  const afterSameFieldConflict = await waitFor("one accepted write and one rejected same-field write", async () => {
+    const state = await readMapState();
+    const name = state.payload.points.find(item => item.id === "ci-point")?.name;
+    return name === "Owner same-field edit" || name === "Editor same-field edit" ? state : null;
+  }, 20000);
+  assert.equal(afterSameFieldConflict.revision, beforeSameFieldConflict.revision + 1,
+    "Exactly one same-field write must be accepted");
+  const ownerHasConflict = await waitFor("a visible same-field conflict resolver", async () => {
+    const [ownerCount, editorCount] = await Promise.all([
+      ownerPage.locator("#mapConflictResolveBtn").count(),
+      editorPage.locator("#mapConflictResolveBtn").count()
+    ]);
+    if (ownerCount) return "owner";
+    if (editorCount) return "editor";
+    return null;
+  }, 15000);
+  const conflictPage = ownerHasConflict === "owner" ? ownerPage : editorPage;
+  const winningPage = ownerHasConflict === "owner" ? editorPage : ownerPage;
+  const localConflictPoint = await readBrowserPoint(conflictPage);
+  assert.ok(localConflictPoint, "The conflicted editor lost the local point");
+  assert.notEqual(localConflictPoint.name, afterSameFieldConflict.payload.points[0].name,
+    "The losing editor's local version must remain available before the user resolves the conflict");
+  assert.ok(await conflictPage.evaluate(() => readMapOperationQueue().length > 0),
+    "The losing editor's rejected operation must remain in its local queue");
+
+  await conflictPage.locator("#mapConflictResolveBtn").click();
+  await conflictPage.locator("#mapConflictKeepLocalBtn").waitFor({ state: "visible", timeout: 10000 });
+  await conflictPage.locator("#mapConflictKeepLocalBtn").click();
+
+  const resolvedState = await waitFor("the user's explicit local conflict choice to be saved", async () => {
+    const state = await readMapState();
+    return state.payload.points.find(item => item.id === "ci-point")?.name === localConflictPoint.name
+      ? state
+      : null;
+  }, 20000);
+  assert.equal(resolvedState.revision, afterSameFieldConflict.revision + 1,
+    "Choosing to keep the local version must create one new accepted revision");
+  await waitFor("both browser tabs to show the explicitly chosen conflict resolution", async () => {
+    const [conflictPoint, winningPoint] = await Promise.all([
+      readBrowserPoint(conflictPage),
+      readBrowserPoint(winningPage)
+    ]);
+    return conflictPoint?.name === localConflictPoint.name && winningPoint?.name === localConflictPoint.name;
+  }, 15000);
+  await waitFor("both browser operation queues to clear after conflict resolution", async () => {
+    const [ownerQueue, editorQueue] = await Promise.all([
+      ownerPage.evaluate(() => readMapOperationQueue().length),
+      editorPage.evaluate(() => readMapOperationQueue().length)
+    ]);
+    return ownerQueue === 0 && editorQueue === 0;
+  });
+  assert.equal(await conflictPage.locator("#mapConflictResolveBtn").count(), 0,
+    "The conflict action must disappear after the local queue is resolved");
+
+  const beforeUiOnlyChange = await readMapState();
+  await ownerPage.locator('[data-folder-collapse="folder-ci"]').click();
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const afterUiOnlyChange = await readMapState();
+  assert.equal(afterUiOnlyChange.revision, beforeUiOnlyChange.revision,
+    "Collapsing a category folder must not create a cloud map save");
+
+  await editorPage.bringToFront();
+  await ownerPage.bringToFront();
+  const refreshResult = await ownerPage.evaluate(async () => {
+    const activeUser = currentUser;
+    await refreshCurrentUser(activeUser, false);
+    return { isAdmin, editorAuthorized, userId: currentUser?.id };
+  });
+  assert.deepEqual(refreshResult, { isAdmin: true, editorAuthorized: true, userId: ownerId },
+    "A same-account auth refresh must not close editor mode");
+
+  const afterAuthRefresh = await readMapState();
+  assert.equal(afterAuthRefresh.revision, afterUiOnlyChange.revision,
+    "An auth refresh without map edits must not save the map");
+
+  assert.deepEqual(pageErrors, [], "Browser pages must not report uncaught JavaScript errors");
+  console.log("Browser E2E passed: two real editor sessions merged separate point fields; same-field collisions preserved the losing local edit and required an explicit conflict choice; Realtime updated both pages; local-only folder UI changes and same-account auth refresh did not increment map revision.");
+} finally {
+  await browser?.close().catch(() => {});
+  await new Promise(resolve => server.close(resolve)).catch(() => {});
+  await writeFile(indexPath, originalIndexHtml).catch(() => {});
+  await writeFile(configPath, originalSupabaseConfig).catch(() => {});
+  await unlink(vendorBundlePath).catch(() => {});
+  if (editorId) await admin.auth.admin.deleteUser(editorId).catch(() => {});
+  if (ownerId) await admin.auth.admin.deleteUser(ownerId).catch(() => {});
+}
