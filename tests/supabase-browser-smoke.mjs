@@ -86,6 +86,7 @@ let contributorId;
 let ownerPage;
 let editorPage;
 let contributorPage;
+let guestPage;
 
 async function createConfirmedUser(email) {
   const { data, error } = await admin.auth.admin.createUser({
@@ -302,7 +303,7 @@ try {
     }],
     categoryOrder: ["medical"],
     categoryMeta: { medical: { title: "Medical" } },
-    lootCatalog: [],
+    lootCatalog: ["Browser saved ore"],
     categoryFolders: [{ id: "folder-ci", name: "Browser CI folder" }],
     categoryFolderAssignments: { medical: "folder-ci" },
     changeLog: [],
@@ -444,8 +445,13 @@ try {
     openProposalForm("edit", { point });
   });
   await contributorPage.locator("#proposalLootInput").waitFor({ state: "visible", timeout: 10000 });
-  assert.equal(await contributorPage.locator("#proposalLootSuggestions").count(), 0,
-    "The correction form must not offer a resource/item name dropdown");
+  assert.equal(await contributorPage.locator("#proposalLootSuggestions").count(), 1,
+    "The correction form must show the saved resource/item dropdown");
+  await contributorPage.locator("#proposalLootInput").fill("Browser saved");
+  await contributorPage.locator(".lootEntrySuggestion").first().waitFor({ state: "visible", timeout: 5000 });
+  assert.equal((await contributorPage.locator(".lootEntrySuggestion").allTextContents()).join(" ").trim(), "Browser saved ore",
+    "The dropdown must contain saved resource names only, without category labels");
+  await contributorPage.locator(".lootEntrySuggestion").first().click();
   await contributorPage.locator("#proposalLootInput").fill("Browser suggested ore");
   await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
@@ -593,6 +599,51 @@ try {
 
   await editorPage.bringToFront();
   await ownerPage.bringToFront();
+  // The guest-entry switch is shared globally and can be changed by an editor.
+  guestPage = await (await browser.newContext()).newPage();
+  await guestPage.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
+  await guestPage.locator("#authGateGuest").waitFor({ state: "visible", timeout: 10000 });
+  await editorPage.evaluate(() => openAccountModal());
+  await editorPage.locator("#guestAccessToggleBtn").waitFor({ state: "visible", timeout: 10000 });
+  assert.match(await editorPage.locator("#guestAccessToggleBtn").textContent(), /включён/);
+  await editorPage.locator("#guestAccessToggleBtn").click();
+  await waitFor("guest access to be disabled in the shared settings", async () => {
+    const { data, error } = await admin.from("map_site_settings").select("guest_access_enabled").eq("id", "main").single();
+    assert.ifError(error);
+    return data.guest_access_enabled === false;
+  });
+  await guestPage.reload({ waitUntil: "domcontentloaded" });
+  await guestPage.waitForFunction(() => document.getElementById("authGateGuest")?.hidden === true, null, { timeout: 10000 });
+  await editorPage.locator("#guestAccessToggleBtn").click();
+  await waitFor("guest access to be re-enabled", async () => {
+    const { data, error } = await admin.from("map_site_settings").select("guest_access_enabled").eq("id", "main").single();
+    assert.ifError(error);
+    return data.guest_access_enabled === true;
+  });
+  await guestPage.bringToFront();
+  await guestPage.waitForFunction(() => document.getElementById("authGateGuest")?.hidden === false, null, { timeout: 10000 });
+
+  // Registered account rows use the live profile nickname returned by the owner-only RPC.
+  const listedUsers = await ownerPage.evaluate(async () => {
+    const { data, error } = await supabaseClient.rpc("list_registered_map_users");
+    if (error) throw error;
+    return data;
+  });
+  assert.equal(listedUsers.find(user => user.email === contributorEmail)?.nickname, contributorNickname);
+  const updatedContributorNickname = `Updated${runId.slice(0, 8)}`;
+  const { error: nicknameUpdateError } = await admin.from("map_profiles")
+    .update({ nickname: updatedContributorNickname }).eq("user_id", contributorId);
+  assert.ifError(nicknameUpdateError);
+  const refreshedUsers = await ownerPage.evaluate(async () => {
+    const { data, error } = await supabaseClient.rpc("list_registered_map_users");
+    if (error) throw error;
+    return data;
+  });
+  assert.equal(refreshedUsers.find(user => user.email === contributorEmail)?.nickname, updatedContributorNickname);
+  await ownerPage.evaluate(() => openEditorAccessModal("accounts"));
+  await ownerPage.locator(".accessList").waitFor({ state: "visible", timeout: 10000 });
+  assert.match(await ownerPage.locator(".accessList").innerText(), new RegExp(updatedContributorNickname));
+
   const refreshResult = await ownerPage.evaluate(async () => {
     const activeUser = currentUser;
     await refreshCurrentUser(activeUser, false);
