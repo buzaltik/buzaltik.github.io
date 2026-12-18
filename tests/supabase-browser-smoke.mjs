@@ -114,8 +114,31 @@ async function waitFor(description, check, timeoutMs = 15000) {
 async function signInAsEditor(page, userId, email) {
   await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
   await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
+  await page.waitForFunction(() => typeof openAuthModal === "function", null, { timeout: 20000 });
+  const runtime = await page.evaluate(() => ({
+    configLoaded: Boolean(window.PUTEVOY_SUPABASE?.url && window.PUTEVOY_SUPABASE?.publishableKey),
+    supabaseGlobalLoaded: typeof window.supabase?.createClient === "function",
+    supabaseClientReady: typeof supabaseClient !== "undefined" && Boolean(supabaseClient),
+    authHandlerReady: typeof openAuthModal === "function"
+  }));
+  assert.ok(runtime.supabaseClientReady,
+    `Atlas Supabase client did not initialize in the browser: ${JSON.stringify(runtime)}`);
   await page.locator("#authGateLogin").click();
-  await page.locator("#authEmail").fill(email);
+  const emailField = page.locator("#authEmail");
+  const formOpened = await emailField.waitFor({ state: "visible", timeout: 10000 }).then(() => true).catch(() => false);
+  if (!formOpened) {
+    const diagnostic = await page.evaluate(() => ({
+      modalExists: Boolean(document.getElementById("adminModal")),
+      modalVisible: document.getElementById("adminModal")?.getAttribute("aria-hidden") === "false",
+      modalTitle: document.getElementById("adminModalTitle")?.textContent || "",
+      modalBody: document.getElementById("adminModalBody")?.innerText?.slice(0, 500) || "",
+      authEmailExists: Boolean(document.getElementById("authEmail")),
+      authGateVisible: document.getElementById("authGate")?.getAttribute("aria-hidden") === "false",
+      supabaseClientReady: typeof supabaseClient !== "undefined" && Boolean(supabaseClient)
+    }));
+    throw new Error(`Atlas login form did not open after clicking its login button: ${JSON.stringify(diagnostic)}`);
+  }
+  await emailField.fill(email);
   await page.locator("#authPassword").fill(password);
   await page.locator("#authSubmit").click();
 
