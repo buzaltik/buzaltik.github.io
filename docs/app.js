@@ -486,6 +486,37 @@ const STORAGE_CONFLICT_DRAFT = "buzmap_conflict_draft_v1";
 function mapOperationQueueStorageKey() { return `${STORAGE_MAP_OP_QUEUE}:${currentUser?.id || "anonymous"}`; }
 function mapConflictDraftStorageKey() { return `${STORAGE_CONFLICT_DRAFT}:${currentUser?.id || "anonymous"}`; }
 function mapOperationQueueDbKey() { return `pendingOperations:${currentUser?.id || "anonymous"}`; }
+function mapCloudBaseDbKey() { return `cloudBase:${currentUser?.id || "anonymous"}`; }
+async function readCloudSyncedPayload() {
+  try {
+    const db = await openMapSyncDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("state", "readonly");
+      const request = tx.objectStore("state").get(mapCloudBaseDbKey());
+      request.onsuccess = () => resolve(request.result && typeof request.result === "object" ? request.result : null);
+      request.onerror = () => reject(request.error || new Error("Не удалось прочитать базовую версию карты"));
+    });
+  } catch (error) {
+    console.warn("Не удалось восстановить базовую версию карты из IndexedDB:", error);
+    return null;
+  }
+}
+async function writeCloudSyncedPayload(payload) {
+  cloudSyncedPayload = payload ? JSON.parse(JSON.stringify(payload)) : null;
+  if (!cloudSyncedPayload) return;
+  try {
+    const db = await openMapSyncDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction("state", "readwrite");
+      tx.objectStore("state").put(cloudSyncedPayload, mapCloudBaseDbKey());
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error("Не удалось сохранить базовую версию карты"));
+      tx.onabort = () => reject(tx.error || new Error("Сохранение базовой версии карты отменено"));
+    });
+  } catch (error) {
+    console.warn("Не удалось сохранить базовую версию карты в IndexedDB:", error);
+  }
+}
 let cloudSaveInFlight = false;
 let cloudSaveAgain = false;
 const cloudSaveWaiters = [];
@@ -1759,9 +1790,13 @@ async function saveCloudStateOnce() {
     await hydrateMapOperationQueue();
     const nextPayload = currentMapPayload();
     if (!cloudSyncedPayload) {
-      const latest = await fetchCloudMapState();
-      if (!latest) throw new Error("Не удалось получить базовую версию карты.");
-      cloudSyncedPayload = JSON.parse(JSON.stringify(latest));
+      cloudSyncedPayload = await readCloudSyncedPayload();
+      if (!cloudSyncedPayload) {
+        const latest = await fetchCloudMapState();
+        cloudSyncedPayload = latest || (initialMapState ? JSON.parse(JSON.stringify(initialMapState)) : null);
+        if (!cloudSyncedPayload) throw new Error("Не удалось восстановить базовую версию карты.");
+        if (latest) await writeCloudSyncedPayload(latest);
+      }
     }
     const pending = readMapOperationQueue();
     // Diff against the local projection of already queued operations. This prevents
@@ -1783,7 +1818,7 @@ async function saveCloudStateOnce() {
       mapRevision = Number(result.data.revision) || mapRevision;
     }
     await writeMapOperationQueue([]);
-    cloudSyncedPayload = applyMapOperationsToPayload(cloudSyncedPayload, pending);
+    await writeCloudSyncedPayload(applyMapOperationsToPayload(cloudSyncedPayload, pending));
     localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
     lootCatalogNeedsPersist = false;
     localStorage.removeItem(mapConflictDraftStorageKey());
@@ -1872,7 +1907,7 @@ async function receiveRealtimeMapState() {
     return;
   }
 
-  cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
+  await writeCloudSyncedPayload(payload);
   const rebased = applyMapOperationsToPayload(payload, pending);
   await hydrateCloudAssets(rebased);
   if (syncSequence !== realtimeMapSyncSequence) return;
