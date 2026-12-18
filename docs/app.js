@@ -3424,7 +3424,11 @@ async function openMapConflictResolver() {
       // Conflict draft is a second recovery copy. Fall back to it if browser
       // storage retained the draft but the operation queue itself was lost.
       const queued = storedQueue.length ? storedQueue : operations;
-      const rebased = rebaseQueuedMapOperations(latest, queued);
+      // Preserve any edits made while the user was choosing a resolution and
+      // the latest server snapshot was being fetched.
+      const latestLocalPayload = currentMapPayload();
+      const queuedWithConcurrentEdits = collectUnqueuedLocalChanges(latest, queued, latestLocalPayload);
+      const rebased = rebaseQueuedMapOperations(latest, queuedWithConcurrentEdits);
       await writeMapOperationQueue(rebased);
       await writeCloudSyncedPayload(latest);
       const localView = applyMapOperationsToPayload(latest, rebased);
@@ -3448,6 +3452,8 @@ async function openMapConflictResolver() {
       const latest = await fetchCloudMapState();
       if (!latest) throw new Error("Не удалось получить общую версию карты.");
       await writeMapOperationQueue([]);
+      localStorage.removeItem(STORAGE_PENDING_CATEGORY_CONFIG);
+      lootCatalogNeedsPersist = false;
       await writeCloudSyncedPayload(latest);
       applyCloudMapPayload(latest);
       await hydrateCloudAssets(latest);
