@@ -1795,7 +1795,7 @@ async function saveCloudStateOnce() {
         const latest = await fetchCloudMapState();
         cloudSyncedPayload = latest || (initialMapState ? JSON.parse(JSON.stringify(initialMapState)) : null);
         if (!cloudSyncedPayload) throw new Error("Не удалось восстановить базовую версию карты.");
-        if (latest) await writeCloudSyncedPayload(latest);
+        await writeCloudSyncedPayload(cloudSyncedPayload);
       }
     }
     const pending = readMapOperationQueue();
@@ -2064,7 +2064,7 @@ async function loadApprovedMapState() {
     }
     const payload = await fetchCloudMapState();
     if (payload) {
-      if (readMapOperationQueue().length === 0) cloudSyncedPayload = JSON.parse(JSON.stringify(payload));
+      if (readMapOperationQueue().length === 0) await writeCloudSyncedPayload(payload);
       const pendingConfig = readPendingCategoryConfig();
       const needsLegacyRecovery = !pendingConfig && localStorage.getItem(STORAGE_LOCAL_CATEGORY_RECOVERY) !== "1";
       const legacyLocalConfig = needsLegacyRecovery ? captureLegacyLocalCategoryConfig() : null;
@@ -3386,7 +3386,7 @@ async function openMapConflictResolver() {
       const queued = storedQueue.length ? storedQueue : operations;
       const rebased = rebaseQueuedMapOperations(latest, queued);
       await writeMapOperationQueue(rebased);
-      cloudSyncedPayload = JSON.parse(JSON.stringify(latest));
+      await writeCloudSyncedPayload(latest);
       const localView = applyMapOperationsToPayload(latest, rebased);
       applyCloudMapPayload(localView);
       await hydrateCloudAssets(localView);
@@ -3408,7 +3408,7 @@ async function openMapConflictResolver() {
       const latest = await fetchCloudMapState();
       if (!latest) throw new Error("Не удалось получить общую версию карты.");
       await writeMapOperationQueue([]);
-      cloudSyncedPayload = JSON.parse(JSON.stringify(latest));
+      await writeCloudSyncedPayload(latest);
       applyCloudMapPayload(latest);
       await hydrateCloudAssets(latest);
       persistCloudPayloadLocally();
