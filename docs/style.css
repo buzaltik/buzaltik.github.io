@@ -481,3 +481,5 @@ button{color:inherit}
 .globalSaveProgress__retry{display:block;margin:10px 0 0 auto;padding:6px 10px;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:11px;cursor:pointer}
 .globalSaveProgress__retry[hidden]{display:none}
 @media(max-width:600px){.globalSaveProgress{bottom:12px}}
+
+.globalSaveProgress__result{display:inline-flex;align-items:center;gap:8px}.globalSaveProgress__check{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:#43b875;color:#102719;font-size:15px;font-weight:900;line-height:1;box-shadow:0 0 0 3px rgba(67,184,117,.14);animation:globalSaveCheckIn .22s ease-out}.globalSaveProgress__check[hidden]{display:none}@keyframes globalSaveCheckIn{from{transform:scale(.55);opacity:0}to{transform:scale(1);opacity:1}}
