@@ -3924,7 +3924,7 @@ async function refreshGuestAccessSetting() {
 }
 
 async function toggleGuestAccess() {
-  if (currentRole !== "owner" || !currentUser || !supabaseClient) return;
+  if (!editorAuthorized || !currentUser || !supabaseClient) return;
   const nextValue = !guestAccessEnabled;
   const button = document.getElementById("guestAccessToggleBtn");
   if (button) { button.disabled = true; button.textContent = "Сохраняю…"; }
@@ -4982,9 +4982,9 @@ function openAccountModal() {
     <div class="formActions"><button class="btn btn--ghost" type="button" id="editProfileNicknameBtn">${currentProfile?.nickname ? "Изменить никнейм" : "Указать никнейм"}</button></div>
     ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">${mapApproved ? "Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора." : "Карта доступна для просмотра. После подтверждения доступа владельцем вы сможете отправлять предложения и жалобы на метки. Личные пресеты доступны уже сейчас."}</div>` : ""}
     ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
-    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="guestAccessToggleBtn">${guestAccessEnabled ? "Гостевой доступ: включён" : "Гостевой доступ: выключен"}</button></div><div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
+    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
     ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
-    ${editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="openLootInventoryBtn">Список всех предметов и ресурсов</button><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
+    ${editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="guestAccessToggleBtn">${guestAccessEnabled ? "Гостевой доступ: включён" : "Гостевой доступ: выключен"}</button></div><div class="formActions"><button class="btn" type="button" id="openLootInventoryBtn">Список всех предметов и ресурсов</button><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
     <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
   `);
   document.getElementById("editProfileNicknameBtn")?.addEventListener("click", () => openNicknameModal(false));
