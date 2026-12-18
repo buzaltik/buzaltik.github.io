@@ -550,6 +550,11 @@ try {
     assert.ifError(error);
     return data?.[0] || null;
   });
+  // Wait for the submit handler to finish before opening the proposal list.
+  // The database row can become visible slightly before the UI switches to its
+  // "sent" confirmation, so opening the list immediately creates a race.
+  await contributorPage.locator("#proposalDoneBtn").waitFor({ state: "visible", timeout: 10000 });
+  await contributorPage.locator("#proposalDoneBtn").click();
   await contributorPage.evaluate(() => renderProposalModal("mine"));
   const cancelProposalButton = contributorPage.locator(`[data-proposal-cancel="${cancellableProposal.id}"]`);
   try {
