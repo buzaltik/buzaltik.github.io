@@ -488,11 +488,12 @@ function mapConflictDraftStorageKey() { return `${STORAGE_CONFLICT_DRAFT}:${curr
 function mapOperationQueueDbKey() { return `pendingOperations:${currentUser?.id || "anonymous"}`; }
 function mapCloudBaseDbKey() { return `cloudBase:${currentUser?.id || "anonymous"}`; }
 async function readCloudSyncedPayload() {
+  const dbKey = mapCloudBaseDbKey();
   try {
     const db = await openMapSyncDb();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readonly");
-      const request = tx.objectStore("state").get(mapCloudBaseDbKey());
+      const request = tx.objectStore("state").get(dbKey);
       request.onsuccess = () => resolve(request.result && typeof request.result === "object" ? request.result : null);
       request.onerror = () => reject(request.error || new Error("Не удалось прочитать базовую версию карты"));
     });
@@ -502,13 +503,15 @@ async function readCloudSyncedPayload() {
   }
 }
 async function writeCloudSyncedPayload(payload) {
+  const dbKey = mapCloudBaseDbKey();
   cloudSyncedPayload = payload ? JSON.parse(JSON.stringify(payload)) : null;
   if (!cloudSyncedPayload) return;
+  const snapshot = cloudSyncedPayload;
   try {
     const db = await openMapSyncDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readwrite");
-      tx.objectStore("state").put(cloudSyncedPayload, mapCloudBaseDbKey());
+      tx.objectStore("state").put(snapshot, dbKey);
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error || new Error("Не удалось сохранить базовую версию карты"));
       tx.onabort = () => reject(tx.error || new Error("Сохранение базовой версии карты отменено"));
@@ -1428,12 +1431,14 @@ function readMapOperationQueue() {
   try { const value = JSON.parse(localStorage.getItem(mapOperationQueueStorageKey()) || "[]"); return Array.isArray(value) ? value : []; } catch { return []; }
 }
 async function writeMapOperationQueue(queue) {
+  const localKey = mapOperationQueueStorageKey();
+  const dbKey = mapOperationQueueDbKey();
   // Both stores are attempted independently: a quota error in localStorage
   // must not prevent the IndexedDB write from preserving the pending edits.
   let localSaved = false;
   let indexedSaved = false;
   try {
-    localStorage.setItem(mapOperationQueueStorageKey(), JSON.stringify(queue));
+    localStorage.setItem(localKey, JSON.stringify(queue));
     localSaved = true;
   } catch (error) {
     console.warn("Не удалось обновить резервную очередь в localStorage:", error);
@@ -1442,7 +1447,7 @@ async function writeMapOperationQueue(queue) {
     const db = await openMapSyncDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readwrite");
-      tx.objectStore("state").put(queue, mapOperationQueueDbKey());
+      tx.objectStore("state").put(queue, dbKey);
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error || new Error("Не удалось записать очередь в IndexedDB"));
       tx.onabort = () => reject(tx.error || new Error("Запись очереди в IndexedDB отменена"));
@@ -1454,12 +1459,14 @@ async function writeMapOperationQueue(queue) {
   if (!localSaved && !indexedSaved) throw new Error("Не удалось сохранить очередь изменений ни в IndexedDB, ни в localStorage.");
 }
 async function hydrateMapOperationQueue() {
+  const localKey = mapOperationQueueStorageKey();
+  const dbKey = mapOperationQueueDbKey();
   const localQueue = readMapOperationQueue();
   try {
     const db = await openMapSyncDb();
     const stored = await new Promise((resolve, reject) => {
       const tx = db.transaction("state", "readonly");
-      const request = tx.objectStore("state").get(mapOperationQueueDbKey());
+      const request = tx.objectStore("state").get(dbKey);
       request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
       request.onerror = () => reject(request.error);
     });
@@ -1467,7 +1474,7 @@ async function hydrateMapOperationQueue() {
     // if one store missed an acknowledgement, its operations are safely replayed.
     const merged = new Map([...localQueue, ...stored].map(operation => [operation.operation_id, operation]));
     const queue = [...merged.values()];
-    try { localStorage.setItem(mapOperationQueueStorageKey(), JSON.stringify(queue)); } catch {}
+    try { localStorage.setItem(localKey, JSON.stringify(queue)); } catch {}
     return queue;
   } catch {
     return localQueue;
