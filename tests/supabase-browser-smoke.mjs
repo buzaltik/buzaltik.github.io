@@ -240,6 +240,14 @@ try {
       x: 40,
       y: 40,
       loot: []
+    }, {
+      id: "ci-point-second",
+      name: "Second browser point",
+      desc: "Second baseline description",
+      category: "medical",
+      x: 45,
+      y: 45,
+      loot: []
     }],
     categoryOrder: ["medical"],
     categoryMeta: { medical: { title: "Medical" } },
@@ -319,6 +327,49 @@ try {
     ]);
     return ownerQueue === 0 && editorQueue === 0;
   });
+
+  // Two different point editors can be saved back-to-back while the first
+  // network request is still in flight. Hold the first RPC, save the second
+  // point, then release the first request and require both descriptions on the
+  // server. This reproduces the rapid consecutive-save case from production.
+  await ownerPage.evaluate(() => {
+    const originalRpc = supabaseClient.rpc.bind(supabaseClient);
+    window.__firstMapSaveRpcStarted = false;
+    let releaseFirstRpc;
+    window.__releaseFirstMapSaveRpc = () => releaseFirstRpc?.();
+    let holdFirst = true;
+    supabaseClient.rpc = async (...args) => {
+      if (holdFirst && args[0] === "apply_map_operations") {
+        holdFirst = false;
+        window.__firstMapSaveRpcStarted = true;
+        await new Promise(resolve => { releaseFirstRpc = resolve; });
+      }
+      return originalRpc(...args);
+    };
+  });
+  await ownerPage.evaluate(() => openPointEditor("ci-point"));
+  await ownerPage.locator("#pDesc").fill("First rapid description");
+  await ownerPage.locator("#pSaveBtn").click();
+  await ownerPage.waitForFunction(() => window.__firstMapSaveRpcStarted === true, null, { timeout: 10000 });
+
+  await ownerPage.evaluate(() => openPointEditor("ci-point-second"));
+  await ownerPage.locator("#pDesc").fill("Second rapid description");
+  await ownerPage.locator("#pSaveBtn").click();
+  await ownerPage.evaluate(() => window.__releaseFirstMapSaveRpc?.());
+
+  const rapidSaveState = await waitFor("both consecutive point saves to reach the shared map", async () => {
+    const state = await readMapState();
+    const first = state.payload.points.find(item => item.id === "ci-point");
+    const second = state.payload.points.find(item => item.id === "ci-point-second");
+    return first?.desc === "First rapid description" && second?.desc === "Second rapid description"
+      ? state
+      : null;
+  }, 20000);
+  assert.equal(rapidSaveState.payload.points.find(item => item.id === "ci-point").desc, "First rapid description");
+  assert.equal(rapidSaveState.payload.points.find(item => item.id === "ci-point-second").desc, "Second rapid description");
+  await waitFor("the consecutive-save operation queue to clear", async () =>
+    ownerPage.evaluate(() => readMapOperationQueue().length === 0)
+  );
 
   // Also exercise a true same-field collision through the actual editor UI.
   // One editor must retain its local operation and be offered an explicit
