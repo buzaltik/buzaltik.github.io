@@ -538,6 +538,7 @@ let realtimeUserId = null;
 let pendingRegistrationCount = 0;
 let pendingProposalCount = 0;
 let activeProposalView = "";
+let activePointEditorSession = null;
 let proposalRenderGeneration = 0;
 let initialMapState = null;
 let initialMapBaselineAvailable = false;
@@ -2118,6 +2119,47 @@ function receiveRealtimeChangeLog(payload) {
   if ($changeJournalPanel?.classList.contains("journalDrawer--open")) renderChangeJournalPanel();
 }
 
+function updatePointEditorRemoteNotice() {
+  const notice = document.getElementById("pointEditorRemoteNotice");
+  const session = activePointEditorSession;
+  if (!notice || !session) return;
+
+  const latest = rawPoints.find(point => point.id === session.pointId);
+  if (!latest) {
+    notice.hidden = false;
+    notice.textContent = "Эту метку удалили из общей карты, пока окно было открыто. Закройте форму и обновите карту.";
+    return;
+  }
+
+  const fields = [
+    ["name", "название"],
+    ["desc", "описание"],
+    ["category", "категорию"],
+    ["descriptionImage", "картинку описания"],
+    ["markerIcon", "иконку"],
+    ["loot", "список ресурсов"],
+    ["x", "положение на карте"],
+    ["y", "положение на карте"]
+  ];
+  const valueOf = (point, field) => {
+    const value = point[field];
+    if (field === "loot") return JSON.stringify(Array.isArray(value) ? value : []);
+    if (field === "x" || field === "y") return Number(value || 0);
+    return String(value ?? "");
+  };
+  const changed = [...new Set(fields
+    .filter(([field]) => valueOf(latest, field) !== valueOf(session.initialPoint, field))
+    .map(([, label]) => label))];
+
+  if (!changed.length) {
+    notice.hidden = true;
+    notice.textContent = "";
+    return;
+  }
+  notice.hidden = false;
+  notice.textContent = "Общая версия этой метки обновилась, пока форма открыта (" + changed.join(", ") + "). Независимые поля сохранятся; конфликт в одинаковом поле потребует отдельного решения.";
+}
+
 async function receiveRealtimeMapState() {
   if (!mapApproved || !cloudReady) return;
   // Do not replay an in-flight batch over a newer Realtime snapshot. Wait for
@@ -2158,6 +2200,7 @@ async function receiveRealtimeMapState() {
   } else if (pending.length === 0) {
     // First synchronization has no known base: remote is authoritative.
     applyCloudMapPayload(payload);
+    updatePointEditorRemoteNotice();
     await hydrateCloudAssets(payload);
     persistCloudPayloadLocally();
     return;
@@ -2179,6 +2222,7 @@ async function receiveRealtimeMapState() {
   const finalLocalView = applyMapOperationsToPayload(rebased, duringRebase);
   applyCloudMapPayload(finalLocalView);
   persistCloudPayloadLocally();
+  updatePointEditorRemoteNotice();
   if (pending.length) scheduleCloudSave();
 }
 function persistCloudPayloadLocally() {
@@ -3869,6 +3913,7 @@ function closeModal() {
   if (!$modal) return;
   proposalRenderGeneration++;
   activeProposalView = "";
+  activePointEditorSession = null;
   $modal.setAttribute("aria-hidden", "true");
   if ($modalBody) $modalBody.innerHTML = "";
 }
@@ -5560,6 +5605,7 @@ function openPointEditor(pointId) {
   const currentMarkerIcon = p.markerIcon || "";
 
   openModal("Точка", `
+    <div id="pointEditorRemoteNotice" class="editorConflictNotice" hidden role="status" aria-live="polite"></div>
     <div class="formRow">
       <label>Название</label>
       <input class="field" id="pName" value="${esc(p.name)}" placeholder="например: Улей" />
@@ -5618,6 +5664,8 @@ function openPointEditor(pointId) {
   });
 
   const initialPoint = JSON.parse(JSON.stringify(p));
+  activePointEditorSession = { pointId, initialPoint: JSON.parse(JSON.stringify(initialPoint)) };
+  updatePointEditorRemoteNotice();
   let selectedDescriptionImage = currentDescriptionImage;
   let selectedMarkerIcon = currentMarkerIcon;
   document.getElementById("pDescriptionImageFile")?.addEventListener("change", async (event) => {
