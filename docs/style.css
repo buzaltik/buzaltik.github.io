@@ -324,8 +324,6 @@ button{color:inherit}
 .proposalDiff{padding:8px 9px;border-left:2px solid #e85a2c;border-radius:0 8px 8px 0;background:rgba(240,75,36,.08)}
 .proposalDiff__current{color:#bca49a}
 .proposalDiff__new{color:#fff1e8}
-.popupProposalActions{display:grid;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12)}
-.popupProposalActions .btn{width:100%;text-align:left}
 .proposalMoveRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 11px;border:1px solid #493027;border-radius:12px;background:#171211}
 .proposalMoveRow>div{display:grid;gap:3px;min-width:0}
 .proposalMoveRow b{font-size:11px;color:#fff1e8}
@@ -825,7 +823,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 }
 .resourceSuggestionNote{color:#bca49a!important}
 
-.pointCard{display:grid;gap:10px;min-width:190px}.pointCard__header{padding-bottom:9px;border-bottom:1px solid rgba(240,75,36,.22)}.pointCard__eyebrow{margin-bottom:4px;color:#ff9a54;font-size:9px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}.pointCard__title{margin:0;color:#fff1e8;font-size:17px;font-weight:850;line-height:1.2}.pointCard__image{margin:0!important;width:100%;max-height:230px!important;object-fit:cover!important;border:1px solid #70402d}.pointCard__description{color:#e0cec3;font-size:12px;line-height:1.55;overflow-wrap:anywhere}.pointCard__sectionTitle{margin-bottom:6px;color:#ff9a54;font-size:9px;font-weight:850;letter-spacing:.1em}.pointCard__chips{display:flex;flex-wrap:wrap;gap:5px}.pointCard__chip{display:inline-flex;padding:4px 8px;border:1px solid #70402d;border-radius:7px;background:#2b1b16;color:#ffe1ce;font-size:10px;font-weight:700}.pointCard__meta{padding-top:7px;border-top:1px solid rgba(255,255,255,.08);color:#a99083;font-size:9px}.pointCard .popupProposalActions{margin-top:0;padding-top:8px}.presetInfo{margin:7px 0 2px;color:#bca49a;font-size:10px;line-height:1.4}.presetPanel__actions{display:flex;gap:6px;align-items:center}#presetRenameBtn{flex:0 0 36px}@media(max-width:600px){.pointCard{min-width:165px}.pointCard__title{font-size:15px}.pointCard__image{max-height:180px!important}}
+.pointCard{display:grid;gap:10px;min-width:190px}.pointCard__header{padding-bottom:9px;border-bottom:1px solid rgba(240,75,36,.22)}.pointCard__eyebrow{margin-bottom:4px;color:#ff9a54;font-size:9px;font-weight:800;letter-spacing:.11em;text-transform:uppercase}.pointCard__title{margin:0;color:#fff1e8;font-size:17px;font-weight:850;line-height:1.2}.pointCard__image{margin:0!important;width:100%;max-height:230px!important;object-fit:cover!important;border:1px solid #70402d}.pointCard__description{color:#e0cec3;font-size:12px;line-height:1.55;overflow-wrap:anywhere}.pointCard__sectionTitle{margin-bottom:6px;color:#ff9a54;font-size:9px;font-weight:850;letter-spacing:.1em}.pointCard__chips{display:flex;flex-wrap:wrap;gap:5px}.pointCard__chip{display:inline-flex;padding:4px 8px;border:1px solid #70402d;border-radius:7px;background:#2b1b16;color:#ffe1ce;font-size:10px;font-weight:700}.pointCard__meta{padding-top:7px;border-top:1px solid rgba(255,255,255,.08);color:#a99083;font-size:9px}.presetInfo{margin:7px 0 2px;color:#bca49a;font-size:10px;line-height:1.4}.presetPanel__actions{display:flex;gap:6px;align-items:center}#presetRenameBtn{flex:0 0 36px}@media(max-width:600px){.pointCard{min-width:165px}.pointCard__title{font-size:15px}.pointCard__image{max-height:180px!important}}
 
 /* Point popup: remove native horizontal scrollbar/arrows and keep content inside its frame. */
 .leaflet-popup-content-wrapper{
@@ -850,7 +848,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .leaflet-popup-content *{box-sizing:border-box}
 .leaflet-popup-content .pointCard{display:grid;width:100%;min-width:190px!important;max-width:100%;overflow-wrap:anywhere}
 .leaflet-popup-content .pointCard__image{display:block;max-width:100%!important;height:auto}
-.leaflet-popup-content .popupProposalActions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
 .leaflet-popup-content button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 
 /* Popup sizing: let Leaflet calculate a natural width; never squeeze the title vertically. */
