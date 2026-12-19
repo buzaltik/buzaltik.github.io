@@ -502,7 +502,7 @@ try {
     const width = Math.max(220, detail.clientWidth || 320);
     const height = Math.max(130, detail.clientHeight || 156);
     const scale = Math.max(0.015, Math.min(0.42, (width - 72) / 520, (height - 62) / 260));
-    const backgroundPosition = detail.style.backgroundPosition.split(/\\s+/);
+    const backgroundPosition = detail.style.backgroundPosition.split(/\s+/);
     const result = {
       left: Number.parseFloat(marker.style.left),
       top: Number.parseFloat(marker.style.top),
