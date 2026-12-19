@@ -5041,17 +5041,66 @@ function openLootInventoryModal() {
 }
 function openAccountModal() {
   if (!currentUser) return openAuthModal("login");
-  const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Просмотр карты";
+  const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Пользователь";
+  const nickname = currentProfile?.nickname || "Никнейм не указан";
+  const initials = nickname.split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "А";
+  const accessText = editorAuthorized ? "Полный доступ к редактированию" : mapApproved ? "Можно отправлять предложения" : "Доступ на подтверждении";
+  const accountEmail = currentUser.email || "";
   openModal("Аккаунт", `
-    <div class="accountSummary"><strong>${esc(currentProfile?.nickname || "Никнейм не указан")}</strong><span>${esc(roleText)}</span></div>
-    <div class="formActions"><button class="btn btn--ghost" type="button" id="editProfileNicknameBtn">${currentProfile?.nickname ? "Изменить никнейм" : "Указать никнейм"}</button></div>
-    ${!editorAuthorized ? `<div class="helpText" style="margin-top:10px">${mapApproved ? "Можно предлагать новые метки и исправления: они появятся на карте после одобрения владельцем. Для прямого редактирования владелец может выдать право редактора." : "Карта доступна для просмотра. После подтверждения доступа владельцем вы сможете отправлять предложения и жалобы на метки. Личные пресеты доступны уже сейчас."}</div>` : ""}
-    ${mapApproved && !editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="myProposalsBtn">Мои предложения</button></div>` : ""}
-    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="playerProposalsBtn">Предложения игроков${pendingProposalCount ? ` · ${pendingProposalCount}` : ""}</button></div>` : ""}
-    ${currentRole === "owner" ? `<div class="formActions"><button class="btn" type="button" id="registrationApprovalBtn">Подтверждение регистрации${pendingRegistrationCount ? ` · ${pendingRegistrationCount}` : ""}</button></div>` : ""}
-    ${editorAuthorized ? `<div class="formActions"><button class="btn btn--ghost" type="button" id="registeredAccountsBtn">Зарегистрированные аккаунты</button></div>` : ""}
-    ${editorAuthorized ? `<div class="formActions"><button class="btn" type="button" id="guestAccessToggleBtn">${guestAccessEnabled ? "Гостевой доступ: включён" : "Гостевой доступ: выключен"}</button></div><div class="formActions"><button class="btn" type="button" id="openLootInventoryBtn">Список всех предметов и ресурсов</button><button class="btn btn--ghost" type="button" id="openChangeJournalBtn">Журнал изменений</button></div>` : ""}
-    <div class="formActions"><button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button><button class="btn danger" type="button" id="authSignOut">Выйти</button></div>
+    <div class="accountModal">
+      <section class="accountHero">
+        <div class="accountHero__avatar" aria-hidden="true">${esc(initials)}</div>
+        <div class="accountHero__identity">
+          <strong>${esc(nickname)}</strong>
+          <span>${esc(accountEmail)}</span>
+          <div class="accountHero__badges"><span class="accountRole">${esc(roleText)}</span><span class="accountAccess">${esc(accessText)}</span></div>
+        </div>
+        <button class="btn btn--ghost accountHero__edit" type="button" id="editProfileNicknameBtn">${currentProfile?.nickname ? "Изменить никнейм" : "Указать никнейм"}</button>
+      </section>
+
+      ${!editorAuthorized ? `
+        <section class="accountSection accountSection--status">
+          <div class="accountSection__heading"><span class="accountSection__eyebrow">ВАШ ДОСТУП</span><strong>Возможности аккаунта</strong></div>
+          <p>${mapApproved ? "Вы можете отправлять новые метки, исправления и жалобы. Изменения попадут на карту после проверки владельцем." : "Карта доступна для просмотра. После подтверждения владельцем откроется отправка предложений и жалоб. Личные пресеты доступны уже сейчас."}</p>
+        </section>
+      ` : ""}
+
+      ${mapApproved && !editorAuthorized ? `
+        <section class="accountSection">
+          <div class="accountSection__heading"><span class="accountSection__eyebrow">АКТИВНОСТЬ</span><strong>Ваши действия</strong></div>
+          <div class="accountActionGrid">
+            <button class="btn accountAction" type="button" id="myProposalsBtn"><span>Мои предложения</span><small>Статус отправленных изменений</small></button>
+          </div>
+        </section>
+      ` : ""}
+
+      ${currentRole === "owner" ? `
+        <section class="accountSection">
+          <div class="accountSection__heading"><span class="accountSection__eyebrow">МОДЕРАЦИЯ</span><strong>Очередь проверки</strong></div>
+          <div class="accountActionGrid">
+            <button class="btn accountAction" type="button" id="playerProposalsBtn"><span>Предложения игроков</span><small>Проверка новых меток и исправлений${pendingProposalCount ? " · " + pendingProposalCount + " ожидают" : ""}</small></button>
+            <button class="btn accountAction" type="button" id="registrationApprovalBtn"><span>Подтверждение регистрации</span><small>Управление доступом новых пользователей${pendingRegistrationCount ? " · " + pendingRegistrationCount + " ожидают" : ""}</small></button>
+          </div>
+        </section>
+      ` : ""}
+
+      ${editorAuthorized ? `
+        <section class="accountSection">
+          <div class="accountSection__heading"><span class="accountSection__eyebrow">УПРАВЛЕНИЕ КАРТОЙ</span><strong>Инструменты редактора</strong></div>
+          <div class="accountActionGrid">
+            <button class="btn accountAction" type="button" id="registeredAccountsBtn"><span>Зарегистрированные аккаунты</span><small>Пользователи и уровни доступа</small></button>
+            <button class="btn accountAction accountAction--toggle" type="button" id="guestAccessToggleBtn"><span>Гостевой доступ</span><small>${guestAccessEnabled ? "Сейчас включён" : "Сейчас выключен"}</small><i class="accountToggle ${guestAccessEnabled ? "is-on" : ""}" aria-hidden="true"></i></button>
+            <button class="btn accountAction" type="button" id="openLootInventoryBtn"><span>Предметы и ресурсы</span><small>Общий справочник карты</small></button>
+            <button class="btn accountAction" type="button" id="openChangeJournalBtn"><span>Журнал изменений</span><small>История правок и отмена действий</small></button>
+          </div>
+        </section>
+      ` : ""}
+
+      <footer class="accountFooter">
+        <button class="btn btn--ghost" type="button" id="authRefreshRole">Обновить статус</button>
+        <button class="btn accountSignOut" type="button" id="authSignOut">Выйти из аккаунта</button>
+      </footer>
+    </div>
   `);
   document.getElementById("editProfileNicknameBtn")?.addEventListener("click", () => openNicknameModal(false));
   document.getElementById("myProposalsBtn")?.addEventListener("click", () => { void renderProposalModal("mine"); });
@@ -5071,7 +5120,6 @@ function openAccountModal() {
     else closeModal();
   });
 }
-
 $proposalBell?.addEventListener("click", () => { void renderProposalModal("inbox"); });
 
 
