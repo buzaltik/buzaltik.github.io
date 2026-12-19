@@ -195,7 +195,7 @@ function normalizeZoneData(payload) {
     categoryId: validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "",
     color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : DEFAULT_ZONE_CATEGORY.color,
     points: zone.points.map(point => ({ x: Number(point.x), y: Number(point.y) }))
-  });
+  }));
 }
 
 async function loadMapZones() {
