@@ -181,23 +181,41 @@ async function saveMapZones() {
   if (error) throw error;
 }
 
-function renderMapZones() {
-  zoneLayer.clearLayers();
+function syncMapZoneCategoryVisibility() {
+  const validMapCategoryIds = new Set(getMapZoneCategoryOptions().map(category => category.id));
   for (const zone of mapZones) {
-    const category = zoneCategories.find(item => item.id === zone.categoryId) || DEFAULT_ZONE_CATEGORY;
-    const polygon = L.polygon(zone.points.map(point => [point.y, point.x]), {
-      color: zone.color || category.color,
-      weight: 2.5,
-      opacity: 0.95,
-      fillColor: zone.color || category.color,
-      fillOpacity: 0.2,
-      interactive: true
-    }).addTo(zoneLayer);
-    const description = zone.description ? '<div class="zonePopup__description">' + esc(zone.description).replace(/\\n/g, "<br>") + '</div>' : "";
-    polygon.bindPopup('<div class="zonePopup"><div class="zonePopup__category">' + esc(category.name) + '</div><strong>' + esc(zone.name) + '</strong>' + description + '</div>');
+    const polygon = zonePolygonLayers.get(zone.id);
+    if (!polygon) continue;
+    const categoryId = validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "";
+    const shouldBeVisible = !categoryId || enabledCategories.has(categoryId);
+    const isVisible = zoneLayer.hasLayer(polygon);
+    if (shouldBeVisible && !isVisible) zoneLayer.addLayer(polygon);
+    else if (!shouldBeVisible && isVisible) zoneLayer.removeLayer(polygon);
   }
 }
 
+function renderMapZones() {
+  zoneLayer.clearLayers();
+  zonePolygonLayers.clear();
+  const categories = new Map(getMapZoneCategoryOptions().map(category => [category.id, category]));
+  for (const zone of mapZones) {
+    const category = categories.get(zone.categoryId);
+    const categoryName = category?.name || getMapZoneCategoryName(zone.categoryId);
+    const color = zone.color || (zone.categoryId ? hashColor(zone.categoryId) : DEFAULT_ZONE_CATEGORY.color);
+    const polygon = L.polygon(zone.points.map(point => [point.y, point.x]), {
+      color,
+      weight: 2.5,
+      opacity: 0.95,
+      fillColor: color,
+      fillOpacity: 0.2,
+      interactive: true
+    });
+    const description = zone.description ? '<div class="zonePopup__description">' + esc(zone.description).replace(/\\n/g, "<br>") + '</div>' : "";
+    polygon.bindPopup('<div class="zonePopup"><div class="zonePopup__category">' + esc(categoryName) + '</div><strong>' + esc(zone.name) + '</strong>' + description + '</div>');
+    zonePolygonLayers.set(zone.id, polygon);
+  }
+  syncMapZoneCategoryVisibility();
+}
 function redrawZoneDraft() {
   zoneDraftLayer.clearLayers();
   if (zoneDraftPoints.length >= 2) {
@@ -3459,6 +3477,7 @@ function undoLastMarkerMove() {
 
 function applyFiltersAndRender() {
   markerFiltersDirty = true;
+  syncMapZoneCategoryVisibility();
   scheduleMarkerRender();
 }
 
