@@ -647,6 +647,42 @@ try {
     ownerPage.locator("#pName").fill("Owner same-field edit"),
     editorPage.locator("#pName").fill("Editor same-field edit")
   ]);
+
+  // Freeze both clients on the same acknowledged base. Without this, Realtime
+  // can deliver the first write between the two clicks, turning the scenario
+  // into a sequential edit (which the editor correctly detects before save)
+  // instead of exercising the server's same-field collision guard.
+  const conflictBases = await Promise.all([
+    ownerPage.evaluate(async () => {
+      const snapshot = {
+        revision: mapRevision,
+        baseName: cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name,
+        localName: rawPoints.find(point => point.id === "ci-point")?.name
+      };
+      const channel = realtimeChannel;
+      realtimeChannel = null;
+      realtimeUserId = null;
+      if (channel) await supabaseClient.removeChannel(channel);
+      return snapshot;
+    }),
+    editorPage.evaluate(async () => {
+      const snapshot = {
+        revision: mapRevision,
+        baseName: cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name,
+        localName: rawPoints.find(point => point.id === "ci-point")?.name
+      };
+      const channel = realtimeChannel;
+      realtimeChannel = null;
+      realtimeUserId = null;
+      if (channel) await supabaseClient.removeChannel(channel);
+      return snapshot;
+    })
+  ]);
+  assert.equal(conflictBases[0].revision, conflictBases[1].revision,
+    "Both editors must start from the same acknowledged map revision");
+  assert.equal(conflictBases[0].baseName, conflictBases[1].baseName,
+    "Both editors must start from the same server-side point value");
+
   await Promise.all([
     ownerPage.locator("#pSaveBtn").click(),
     editorPage.locator("#pSaveBtn").click()
