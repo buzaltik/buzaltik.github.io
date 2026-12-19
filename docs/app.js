@@ -5043,7 +5043,7 @@ function openAccountModal() {
   if (!currentUser) return openAuthModal("login");
   const roleText = currentRole === "owner" ? "Владелец карты" : currentRole === "editor" ? "Редактор карты" : "Пользователь";
   const nickname = currentProfile?.nickname || "Никнейм не указан";
-  const initials = nickname.split(/[\\s_-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "А";
+  const initials = nickname.split(/[\s_-]+/).filter(Boolean).slice(0, 2).map(part => part[0]).join("").toUpperCase() || "А";
   const accessText = editorAuthorized ? "Полный доступ к редактированию" : mapApproved ? "Можно отправлять предложения" : "Доступ на подтверждении";
   const accountEmail = currentUser.email || "";
   openModal("Аккаунт", `
