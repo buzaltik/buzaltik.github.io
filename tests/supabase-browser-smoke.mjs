@@ -315,8 +315,8 @@ try {
       y: 45,
       loot: []
     }],
-    categoryOrder: ["medical"],
-    categoryMeta: { medical: { title: "Medical" } },
+    categoryOrder: ["medical", "resources"],
+    categoryMeta: { medical: { title: "Medical" }, resources: { title: "Resources" } },
     lootCatalog: ["Browser saved ore"],
     categoryFolders: [{ id: "folder-ci", name: "Browser CI folder" }],
     categoryFolderAssignments: { medical: "folder-ci" },
@@ -354,6 +354,40 @@ try {
     signInAsEditor(editorPage, editorId, editorEmail, false),
     signInAsRegisteredUser(contributorPage, contributorId, contributorEmail)
   ]);
+  // New map zones must require a normal map category, save that link, and
+  // follow the same category toggle as point markers.
+  await ownerPage.evaluate(() => {
+    zoneDrawMode = true;
+    zoneDraftPoints = [{ x: 20, y: 20 }, { x: 32, y: 20 }, { x: 32, y: 34 }];
+    finishZoneDrawing();
+  });
+  await ownerPage.locator("#zoneName").fill("Browser category-linked zone");
+  await ownerPage.locator("#zoneDescription").fill("Zone category filter smoke test");
+  await ownerPage.locator("#zoneMapCategory").selectOption("resources");
+  await ownerPage.locator("#zoneSaveBtn").click();
+  const createdZone = await waitFor("new zone saved with the chosen map category", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    return data?.payload?.zones?.find(zone => zone.name === "Browser category-linked zone" && zone.categoryId === "resources") || null;
+  });
+  assert.equal(createdZone.categoryId, "resources");
+  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 0, null, { timeout: 10000 });
+  await ownerPage.locator('input[type="checkbox"][data-cat="resources"]').check();
+  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
+  await ownerPage.locator('input[type="checkbox"][data-cat="resources"]').uncheck();
+  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 0, null, { timeout: 10000 });
+
+  await ownerPage.evaluate(() => openZonesManager());
+  await ownerPage.locator(`[data-zone-edit="${createdZone.id}"]`).click();
+  await ownerPage.locator("#zoneEditMapCategory").selectOption("medical");
+  await ownerPage.locator("#zoneEditSaveBtn").click();
+  const editedZone = await waitFor("zone category reassignment saved", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    return data?.payload?.zones?.find(zone => zone.id === createdZone.id && zone.categoryId === "medical") || null;
+  });
+  assert.equal(editedZone.categoryId, "medical");
+  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
 
   await Promise.all([
     ownerPage.evaluate(() => openPointEditor("ci-point")),
