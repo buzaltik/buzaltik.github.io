@@ -365,7 +365,6 @@ const $pointMenuActions = document.getElementById("pointMenuActions");
 const $pointMenuEdit = document.getElementById("pointMenuEdit");
 const $pointMenuDelete = document.getElementById("pointMenuDelete");
 const $pointMenuSuggestEdit = document.getElementById("pointMenuSuggestEdit");
-const $pointMenuReport = document.getElementById("pointMenuReport");
 
 const $clearCatsBtn = document.getElementById("clearCatsBtn");
 const $checkCatsBtn = document.getElementById("checkCatsBtn");
@@ -2771,13 +2770,6 @@ function bindPointPopupActions() {
     image.title = "Открыть в крупном размере";
     if (!image.complete) image.addEventListener("load", () => pointPopup.update(), { once: true });
   }
-  popupElement?.querySelectorAll("button[data-point-proposal]").forEach(button => {
-    button.onclick = clickEvent => {
-      clickEvent.preventDefault();
-      const kind = button.getAttribute("data-point-proposal");
-      if (kind === "edit" || kind === "report") openProposalForm(kind, { point: activePointPopup });
-    };
-  });
   const editButton = popupElement?.querySelector("button[data-edit-point]");
   if (editButton) editButton.onclick = clickEvent => {
     clickEvent.preventDefault();
@@ -3366,7 +3358,6 @@ function openPointActionsMenu(event, point) {
   if ($pointMenuEdit) $pointMenuEdit.hidden = !isAdmin;
   if ($pointMenuDelete) $pointMenuDelete.hidden = !isAdmin;
   if ($pointMenuSuggestEdit) $pointMenuSuggestEdit.hidden = isAdmin;
-  if ($pointMenuReport) $pointMenuReport.hidden = isAdmin;
   positionMarkerMenu(event);
 }
 
@@ -3460,7 +3451,6 @@ function getPointPopupHtml(point) {
   const updatedRaw = point.updatedAt || point.updated_at || point.modifiedAt || point.createdAt || point.created_at || "";
   const updatedDate = updatedRaw ? new Date(updatedRaw) : null;
   const updatedLabel = updatedDate && !Number.isNaN(updatedDate.getTime()) ? new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" }).format(updatedDate) : "";
-  const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
   return `
     <article class="pointCard">
       <header class="pointCard__header${hasDescriptionOrImage ? " pointCard__header--divider" : ""}"><h3 class="pointCard__title">${esc(title)}</h3></header>
@@ -3469,7 +3459,6 @@ function getPointPopupHtml(point) {
       ${lootHtml}
       ${updatedLabel ? `<footer class="pointCard__meta">Обновлено: ${esc(updatedLabel)}</footer>` : ""}
       ${isAdmin ? `<div class="popupProposalActions"><button data-edit-point="${esc(point.id)}" class="btn" type="button">Редактировать точку</button></div>` : ""}
-      ${canPropose ? `<div class="popupProposalActions"><button class="btn" type="button" data-point-proposal="edit">Предложить исправление</button><button class="btn btn--ghost" type="button" data-point-proposal="report">Сообщить об ошибке</button></div>` : ""}
     </article>
   `;
 }
@@ -3880,35 +3869,47 @@ function openBulkRenameModal() {
 function openUsageGuide() {
   openModal("Как пользоваться картой", `
     <div class="usageGuide">
-      <section><h3>Просмотр карты</h3><ul>
-        <li>Перетаскивайте карту мышью, приближайте и отдаляйте колёсиком.</li>
-        <li>Введите название места, ресурса или объекта в поиск.</li>
-        <li>Ищите предмет из списка добычи: подсказка покажет категории, где он встречается, а карта объединит найденные метки.</li>
-        <li>Включайте и выключайте папки или отдельные категории слева.</li>
-        <li>Нажмите на метку, чтобы прочитать описание. Нажмите на картинку в описании, чтобы увеличить её.</li>
+      <section><h3>Навигация и просмотр меток</h3><ul>
+        <li>Перетаскивайте карту мышью, приближайте и отдаляйте её колёсиком.</li>
+        <li>Используйте поиск, чтобы найти место, объект, ресурс или предмет из списка добычи.</li>
+        <li>Включайте и выключайте папки и отдельные категории на панели слева.</li>
+        <li><b>ЛКМ по метке</b> открывает её карточку: название, описание, изображение и список добычи. В карточке можно только посмотреть информацию.</li>
+        <li><b>ПКМ по существующей метке</b> открывает меню действий. Для предложения правки выберите «Предложить изменение».</li>
       </ul></section>
       ${!currentUser ? `
-        <section><h3>Гостям</h3><p>Карта, поиск, фильтры и описания меток доступны без аккаунта. Предложения и личные подборки доступны зарегистрированным пользователям.</p></section>
-        <section class="usageGuide__upsell"><h3>Хочешь больше возможностей?</h3><p>Нажми «Войти» вверху справа и выбери «Создать аккаунт». Подтверди почту и напиши <a href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer">Buzalt в Discord</a>. После подтверждения доступа сможешь сохранять личные пресеты и отправлять новые точки, исправления и жалобы на проверку.</p></section>
+        <section><h3>Гостевой доступ</h3><p>Без аккаунта доступны карта, поиск, фильтры и просмотр карточек меток. Чтобы отправлять новые метки и предлагать изменения, нужно войти в аккаунт и получить доступ к предложениям.</p></section>
       ` : ""}
       ${currentUser && !editorAuthorized ? `
-        <section><h3>Зарегистрированным пользователям</h3><ul>
-          <li>Собери личный пресет: отметь нужные категории и нажми «+» в блоке «Мои пресеты». Выбери его и нажми «Применить», чтобы быстро включить свой набор.</li>
-          ${mapApproved ? `
-            <li><b>Добавить точку:</b> нажми ПКМ по свободному месту карты, выбери категорию, заполни название и описание. Перед отправкой нажми «Переместить», если нужно точно подвинуть метку, перетащи её и продолжи заполнение предложения.</li>
-            <li><b>Предложить исправление или перенос:</b> нажми ПКМ по метке и выбери «Предложить исправление». Для переноса нажми «Перенести», передвинь серую метку и отправь открывшееся предложение.</li>
-            <li><b>Предложить ресурс:</b> открой карточку метки и нажми «Предложить ресурс». Владелец проверит его и добавит в список добычи после одобрения.</li>
-            <li><b>Сообщить о проблеме:</b> нажми ПКМ по метке, выбери «Пожаловаться на метку» и опиши, что нужно проверить.</li>
-            <li>Можно приложить картинку или скриншот. Предложение попадёт владельцу, а в общую карту изменения внесутся только после его одобрения.</li>
-          ` : `<li>Подтверди почту и напиши Buzalt в Discord. После подтверждения доступа владельцем появится возможность предлагать новые точки, исправления и переносы, а также жаловаться на метки. Пока можно просматривать карту и настраивать личные пресеты.</li>`}
+        <section><h3>Как предложить новую метку</h3><ol>
+          <li>Найдите нужное место на карте и нажмите <b>ПКМ по свободному месту</b>.</li>
+          <li>В появившемся списке найдите и выберите подходящий тип метки. Категория будет выбрана вместе с типом.</li>
+          <li>Заполните название и описание. При необходимости приложите изображение или скриншот — это необязательно.</li>
+          <li>Проверьте положение. Если нужно передвинуть метку, нажмите <b>«Переместить»</b>: появится временная серая метка. Перетащите её в точное место и нажмите <b>«Назад к предложению»</b>, чтобы вернуться к заполненной форме.</li>
+          <li>Нажмите «Отправить владельцу». Новая метка появится на общей карте только после одобрения.</li>
+        </ol></section>
+        <section><h3>Как предложить изменение существующей метки</h3><ol>
+          <li>Найдите метку и нажмите по ней <b>ПКМ</b>.</li>
+          <li>В контекстном меню выберите <b>«Предложить изменение»</b>. ЛКМ по метке по-прежнему только открывает её карточку.</li>
+          <li>В форме можно изменить название, категорию, описание и список добычи. Для списка добычи укажите, должно ли изменение касаться только этой метки или всей категории.</li>
+          <li>Чтобы предложить перенос, нажмите <b>«Переместить»</b>, перетащите временную серую метку в новое место и нажмите <b>«Назад к предложению»</b>. Остальные введённые данные сохранятся.</li>
+          <li>При необходимости приложите новое изображение и отправьте предложение владельцу.</li>
+        </ol></section>
+        <section><h3>Что происходит после отправки</h3><ul>
+          <li>Предложение попадает владельцу на проверку и отображается в разделе «Мои предложения» в меню аккаунта.</li>
+          <li>Пока предложение ожидает решения, общая карта не меняется. Изменения применяются только после одобрения владельцем.</li>
+          <li>Старайтесь указывать точное положение и конкретные сведения. Перед созданием новой метки проверьте, нет ли уже такой точки на карте.</li>
         </ul></section>
+        ${!mapApproved ? `<section class="usageGuide__upsell"><h3>Доступ к предложениям</h3><p>Для отправки предложений подтвердите адрес электронной почты и дождитесь, пока владелец карты откроет доступ вашему аккаунту. До этого карта доступна для просмотра.</p></section>` : ""}
       ` : ""}
-      ${editorAuthorized ? `<section><h3>Редакторам карты</h3><ul><li>Включи «Настроить карту», чтобы добавлять и менять метки напрямую.</li><li>В настройках категории задаются общие описание, ресурсы и картинка. У метки можно указать собственные описание, ресурсы, картинку и иконку.</li><li>Журнал изменений открыт справа и позволяет просматривать и отменять правки.</li></ul></section>` : ""}
+      ${editorAuthorized ? `<section><h3>Редакторам карты</h3><ul>
+        <li>Включите «Настроить карту», чтобы добавлять и менять метки напрямую.</li>
+        <li>Для перемещения существующих меток используйте режим «Перемещение точек».</li>
+        <li>Журнал изменений находится в верхней панели и позволяет просматривать историю правок.</li>
+      </ul></section>` : ""}
     </div>
     <div class="formActions"><button class="btn" type="button" data-close>Понятно</button></div>
   `);
 }
-
 function closeModal() {
   if (!$modal) return;
   proposalRenderGeneration++;
@@ -4487,7 +4488,7 @@ function renderChangeJournalPanel() {
 }
 
 function proposalKindTitle(kind) {
-  return kind === "add" ? "Новая метка" : kind === "edit" ? "Исправление метки" : kind === "loot" ? "Новый ресурс метки" : kind === "category_loot" ? "Добыча категории" : "Жалоба на метку";
+  return kind === "add" ? "Новая метка" : kind === "edit" ? "Изменение метки" : kind === "loot" ? "Новый ресурс метки" : kind === "category_loot" ? "Добыча категории" : "Жалоба на метку";
 }
 
 function proposalStatusTitle(status, kind) {
@@ -4579,7 +4580,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
   if (!["add", "edit", "report"].includes(kind)) return;
   if ((kind === "edit" || kind === "report") && !point) return;
 
-  const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить исправление" : "Пожаловаться на метку";
+  const title = kind === "add" ? "Предложить новую метку" : kind === "edit" ? "Предложить изменение" : "Пожаловаться на метку";
   const isPointProposal = kind === "add" || kind === "edit";
   const defaultCategory = draft?.category || category || point?.category || categoryOrder[0] || "building";
   const proposedCoordinates = kind === "edit"
@@ -5453,11 +5454,6 @@ $pointMenuSuggestEdit?.addEventListener("click", () => {
   const point = rawPoints.find(item => String(item.id) === String(pendingMarkerId));
   closeMarkerMenu();
   if (point) openProposalForm("edit", { point });
-});
-$pointMenuReport?.addEventListener("click", () => {
-  const point = rawPoints.find(item => String(item.id) === String(pendingMarkerId));
-  closeMarkerMenu();
-  if (point) openProposalForm("report", { point });
 });
 $pointMenuDelete?.addEventListener("click", () => {
   const pointId = pendingMarkerId;
