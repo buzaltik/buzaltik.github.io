@@ -490,19 +490,28 @@ try {
   assert.ok(!(await readMapState()).payload.points.some(point => point.name === newMarkerName),
     "A new marker proposal must not modify the public map before owner approval");
 
-  // The owner overview must place a proposed new marker at its true relative
-  // position on the complete map, not recenter it in the middle of the overview.
+  // Leaflet CRS.Simple stores Y upward, while image pixel rows run downward.
+  // Check both the full-map overview and the local zoom crop use the conversion.
   const overviewPlacement = await ownerPage.evaluate(async proposal => {
     await renderProposalModal("inbox");
     const detail = document.querySelector(`[data-proposal-preview="${proposal.id}"]`);
     const overview = detail?.parentElement?.querySelector(".proposalMapPreview__overviewStage");
     const marker = overview?.querySelector(".proposalMapPreview__overviewMarker--new");
-    if (!marker) throw new Error("New marker preview did not render its full-map position marker");
+    const detailMarker = detail?.querySelector(".proposalMapPreview__marker--new");
+    if (!marker || !detailMarker) throw new Error("New marker preview did not render overview and detail markers");
+    const width = Math.max(220, detail.clientWidth || 320);
+    const height = Math.max(130, detail.clientHeight || 156);
+    const scale = Math.max(0.015, Math.min(0.42, (width - 72) / 520, (height - 62) / 260));
+    const backgroundPosition = detail.style.backgroundPosition.split(/\\s+/);
     const result = {
       left: Number.parseFloat(marker.style.left),
       top: Number.parseFloat(marker.style.top),
       expectedLeft: Number(proposal.x) / IMG_W * 100,
-      expectedTop: Number(proposal.y) / IMG_H * 100
+      expectedTop: (IMG_H - Number(proposal.y)) / IMG_H * 100,
+      detailMarkerTop: Number.parseFloat(detailMarker.style.top),
+      expectedDetailMarkerTop: height / 2,
+      detailBackgroundY: Number.parseFloat(backgroundPosition[1]),
+      expectedDetailBackgroundY: height / 2 - (IMG_H - Number(proposal.y)) * scale
     };
     closeModal();
     return result;
@@ -510,7 +519,65 @@ try {
   assert.ok(Math.abs(overviewPlacement.left - overviewPlacement.expectedLeft) < 0.001,
     "The proposal overview must show the marker at its true horizontal map coordinate");
   assert.ok(Math.abs(overviewPlacement.top - overviewPlacement.expectedTop) < 0.001,
-    "The proposal overview must show the marker at its true vertical map coordinate");
+    "The proposal overview must invert Leaflet Y into top-down image rows");
+  assert.ok(Math.abs(overviewPlacement.detailMarkerTop - overviewPlacement.expectedDetailMarkerTop) < 0.01,
+    "The detail marker must stay aligned with the selected map coordinate");
+  assert.ok(Math.abs(overviewPlacement.detailBackgroundY - overviewPlacement.expectedDetailBackgroundY) < 0.1,
+    "The zoomed map crop must be centered on the same geographic point using inverted image Y");
+
+  const movedPreviewPlacement = await ownerPage.evaluate(() => {
+    const point = { id: "preview-before", x: 900, y: 1200, category: "medical" };
+    const proposal = { kind: "edit", x: 1120, y: 1640, category: "medical" };
+    const container = document.createElement("div");
+    container.style.cssText = "position:fixed;left:-10000px;top:0;width:640px";
+    container.innerHTML = `<div class="proposalMapPreview__overviewStage"></div><div class="proposalMapPreview__stage" data-proposal-preview="test-edit"></div>`;
+    document.body.appendChild(container);
+    mountProposalMapPreview(container, proposal, point);
+    const overview = container.querySelector(".proposalMapPreview__overviewStage");
+    const detail = container.querySelector(".proposalMapPreview__stage");
+    const oldOverview = overview.querySelector(".proposalMapPreview__overviewMarker--old");
+    const newOverview = overview.querySelector(".proposalMapPreview__overviewMarker--new");
+    const oldDetail = detail.querySelector(".proposalMapPreview__marker--old");
+    const newDetail = detail.querySelector(".proposalMapPreview__marker--new");
+    const detailLine = detail.querySelector(".proposalMapPreview__connector line");
+    const overviewLine = overview.querySelector(".proposalMapPreview__overviewConnector line");
+    if (![oldOverview, newOverview, oldDetail, newDetail, detailLine, overviewLine].every(Boolean)) {
+      throw new Error("Moved marker preview did not render both positions and connectors");
+    }
+    const width = Math.max(220, detail.clientWidth || 320);
+    const height = Math.max(130, detail.clientHeight || 156);
+    const worldY = (point.y + proposal.y) / 2;
+    const scale = Math.max(0.015, Math.min(0.42, (width - 72) / Math.max(Math.abs(point.x - proposal.x), 520), (height - 62) / Math.max(Math.abs(point.y - proposal.y), 260)));
+    const result = {
+      oldOverviewTop: Number.parseFloat(oldOverview.style.top),
+      expectedOldOverviewTop: (IMG_H - point.y) / IMG_H * 100,
+      newOverviewTop: Number.parseFloat(newOverview.style.top),
+      expectedNewOverviewTop: (IMG_H - proposal.y) / IMG_H * 100,
+      oldDetailTop: Number.parseFloat(oldDetail.style.top),
+      expectedOldDetailTop: height / 2 + (worldY - point.y) * scale,
+      newDetailTop: Number.parseFloat(newDetail.style.top),
+      expectedNewDetailTop: height / 2 + (worldY - proposal.y) * scale,
+      detailLineY1: Number(detailLine.getAttribute("y1")),
+      expectedDetailLineY1: height / 2 + (worldY - point.y) * scale,
+      detailLineY2: Number(detailLine.getAttribute("y2")),
+      expectedDetailLineY2: height / 2 + (worldY - proposal.y) * scale,
+      overviewLineY1: Number(overviewLine.getAttribute("y1")),
+      expectedOverviewLineY1: (IMG_H - point.y) / IMG_H * 100,
+      overviewLineY2: Number(overviewLine.getAttribute("y2")),
+      expectedOverviewLineY2: (IMG_H - proposal.y) / IMG_H * 100
+    };
+    container.remove();
+    return result;
+  });
+  for (const [actualKey, expectedKey] of [
+    ["oldOverviewTop", "expectedOldOverviewTop"], ["newOverviewTop", "expectedNewOverviewTop"],
+    ["oldDetailTop", "expectedOldDetailTop"], ["newDetailTop", "expectedNewDetailTop"],
+    ["detailLineY1", "expectedDetailLineY1"], ["detailLineY2", "expectedDetailLineY2"],
+    ["overviewLineY1", "expectedOverviewLineY1"], ["overviewLineY2", "expectedOverviewLineY2"]
+  ]) {
+    assert.ok(Math.abs(movedPreviewPlacement[actualKey] - movedPreviewPlacement[expectedKey]) < 0.1,
+      `Moved proposal preview Y transform mismatch: ${actualKey}`);
+  }
 
   // Loot edits are part of the existing point-correction proposal.
   // There must not be a separate "suggest resource" action or proposal kind.
