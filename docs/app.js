@@ -464,7 +464,16 @@ function finishZoneDrawing() {
         resetZoneEditToolbar();
         renderMapZones();
         openZonesManager();
-      } catch (error) { alert("Не удалось сохранить контур: " + error.message); }
+      } catch (error) {
+        const zone = mapZones.find(item => item.id === zoneEditingId);
+        if (zone && zoneEditingOriginal) zone.points = zoneEditingOriginal.map(point => ({ ...point }));
+        zoneEditingId = null;
+        zoneEditingOriginal = null;
+        zoneEditHandlesLayer.clearLayers();
+        resetZoneEditToolbar();
+        renderMapZones();
+        alert("Не удалось сохранить контур: " + error.message);
+      }
     })();
     return;
   }
