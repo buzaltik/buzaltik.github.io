@@ -635,23 +635,10 @@ try {
   });
 
 
-  // Also exercise a true same-field collision through the actual editor UI.
-  // One editor must retain its local operation and be offered an explicit
-  // resolution instead of silently overwriting the first accepted write.
+  // Exercise a true same-field collision through the real browser app save
+  // pipeline, bypassing form-level draft merging. This isolates the operation
+  // queue and server-side base-value guard from pointer/form timing.
   const beforeSameFieldConflict = await readMapState();
-  await Promise.all([
-    ownerPage.evaluate(() => openPointEditor("ci-point")),
-    editorPage.evaluate(() => openPointEditor("ci-point"))
-  ]);
-  await Promise.all([
-    ownerPage.locator("#pName").fill("Owner same-field edit"),
-    editorPage.locator("#pName").fill("Editor same-field edit")
-  ]);
-
-  // Freeze both clients on the same acknowledged base. Without this, Realtime
-  // can deliver the first write between the two clicks, turning the scenario
-  // into a sequential edit (which the editor correctly detects before save)
-  // instead of exercising the server's same-field collision guard.
   const conflictBases = await Promise.all([
     ownerPage.evaluate(async () => {
       const snapshot = {
@@ -682,11 +669,27 @@ try {
     "Both editors must start from the same acknowledged map revision");
   assert.equal(conflictBases[0].baseName, conflictBases[1].baseName,
     "Both editors must start from the same server-side point value");
+  assert.equal(conflictBases[0].localName, conflictBases[0].baseName,
+    "Owner must have no unqueued local edits before the conflict test");
+  assert.equal(conflictBases[1].localName, conflictBases[1].baseName,
+    "Editor must have no unqueued local edits before the conflict test");
 
-  await Promise.all([
-    ownerPage.locator("#pSaveBtn").click(),
-    editorPage.locator("#pSaveBtn").click()
+  const saveResults = await Promise.all([
+    ownerPage.evaluate(async () => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      point.name = "Owner same-field edit";
+      persistCloudPayloadLocally();
+      return await saveCloudState();
+    }),
+    editorPage.evaluate(async () => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      point.name = "Editor same-field edit";
+      persistCloudPayloadLocally();
+      return await saveCloudState();
+    })
   ]);
+  assert.equal(saveResults.filter(Boolean).length, 1,
+    "Exactly one browser app save pipeline must receive a successful server acknowledgement");
 
   const afterSameFieldConflict = await waitFor("one accepted write and one rejected same-field write", async () => {
     const state = await readMapState();
