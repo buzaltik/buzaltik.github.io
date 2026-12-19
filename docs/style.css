@@ -1043,3 +1043,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .pointPopupAdminActions .btn{width:100%;text-align:left}
 .pointCard .pointPopupAdminActions{margin-top:0;padding-top:8px}
 .leaflet-popup-content .pointPopupAdminActions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+
+/* Map zone category assignment */
+.zoneManager__details{flex:1;min-width:120px;display:grid;gap:3px}
+.zoneManager__name{flex:initial;min-width:0}
+.zoneManager__meta{color:var(--muted);font-size:10px;line-height:1.35;overflow-wrap:anywhere}
+.zoneManager__item .btn{flex:0 0 auto}
+@media(max-width:640px){.zoneManager__details{flex:1 1 100%;order:1}.zoneManager__item .btn{flex:1}}

@@ -109,10 +109,36 @@ let zoneEditingId = null;
 let zoneEditingOriginal = null;
 let zoneEditHandlesLayer = L.layerGroup().addTo(map);
 let zoneLayer = L.layerGroup().addTo(map);
+let zonePolygonLayers = new Map();
 let zoneDraftLayer = L.layerGroup().addTo(map);
 
 function isZoneOwner() {
   return currentRole === "owner";
+}
+
+function getMapZoneCategoryOptions() {
+  const ids = [...new Set([
+    ...(Array.isArray(categoryOrder) ? categoryOrder : []),
+    ...Object.keys(categoryMeta || {}),
+    ...(Array.isArray(rawPoints) ? rawPoints.map(point => point.category) : [])
+  ])].filter(category => typeof category === "string" && category && category !== "other");
+  return ids.map(id => ({ id, name: getCategoryTitle(id) || id }));
+}
+
+function getMapZoneCategoryName(categoryId) {
+  return getMapZoneCategoryOptions().find(category => category.id === categoryId)?.name
+    || (categoryId ? "Категория удалена" : "Не привязана — показывается всегда");
+}
+
+function buildMapZoneCategorySelect(id, selectedId = "", allowUnassigned = false) {
+  const categories = getMapZoneCategoryOptions();
+  const placeholder = allowUnassigned
+    ? `<option value="" ${selectedId ? "" : "selected"}>Не привязана — показывать всегда</option>`
+    : `<option value="" disabled ${selectedId ? "" : "selected"}>Выберите категорию карты</option>`;
+  return `<select class="field" id="${esc(id)}" ${allowUnassigned ? "" : "required"}>
+    ${placeholder}
+    ${categories.map(category => `<option value="${esc(category.id)}" ${category.id === selectedId ? "selected" : ""}>${esc(category.name)}</option>`).join("")}
+  </select>`;
 }
 
 function normalizeZoneData(payload) {
@@ -120,6 +146,7 @@ function normalizeZoneData(payload) {
     ? payload.categories.filter(item => item && typeof item.id === "string" && typeof item.name === "string" && /^#[0-9a-f]{6}$/i.test(item.color || ""))
     : [];
   zoneCategories = categories.length ? categories : [{ ...DEFAULT_ZONE_CATEGORY }];
+  const validMapCategoryIds = new Set(getMapZoneCategoryOptions().map(category => category.id));
   mapZones = (Array.isArray(payload?.zones) ? payload.zones : []).filter(zone =>
     zone && typeof zone.id === "string" && typeof zone.name === "string" &&
     Array.isArray(zone.points) && zone.points.length >= 3 &&
@@ -128,12 +155,12 @@ function normalizeZoneData(payload) {
     id: zone.id,
     name: String(zone.name).slice(0, 100),
     description: String(zone.description || "").slice(0, 1000),
-    categoryId: zoneCategories.some(category => category.id === zone.categoryId) ? zone.categoryId : zoneCategories[0].id,
-    color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : zoneCategories[0].color,
+    // Legacy "Зоны сбора" ids are left unassigned until the owner chooses a map category.
+    categoryId: validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "",
+    color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : DEFAULT_ZONE_CATEGORY.color,
     points: zone.points.map(point => ({ x: Number(point.x), y: Number(point.y) }))
   }));
 }
-
 async function loadMapZones() {
   if (!supabaseClient) return;
   const { data, error } = await supabaseClient.from("map_zones").select("payload").eq("id", "main").maybeSingle();
@@ -154,23 +181,41 @@ async function saveMapZones() {
   if (error) throw error;
 }
 
-function renderMapZones() {
-  zoneLayer.clearLayers();
+function syncMapZoneCategoryVisibility() {
+  const validMapCategoryIds = new Set(getMapZoneCategoryOptions().map(category => category.id));
   for (const zone of mapZones) {
-    const category = zoneCategories.find(item => item.id === zone.categoryId) || DEFAULT_ZONE_CATEGORY;
-    const polygon = L.polygon(zone.points.map(point => [point.y, point.x]), {
-      color: zone.color || category.color,
-      weight: 2.5,
-      opacity: 0.95,
-      fillColor: zone.color || category.color,
-      fillOpacity: 0.2,
-      interactive: true
-    }).addTo(zoneLayer);
-    const description = zone.description ? '<div class="zonePopup__description">' + esc(zone.description).replace(/\\n/g, "<br>") + '</div>' : "";
-    polygon.bindPopup('<div class="zonePopup"><div class="zonePopup__category">' + esc(category.name) + '</div><strong>' + esc(zone.name) + '</strong>' + description + '</div>');
+    const polygon = zonePolygonLayers.get(zone.id);
+    if (!polygon) continue;
+    const categoryId = validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "";
+    const shouldBeVisible = !categoryId || enabledCategories.has(categoryId);
+    const isVisible = zoneLayer.hasLayer(polygon);
+    if (shouldBeVisible && !isVisible) zoneLayer.addLayer(polygon);
+    else if (!shouldBeVisible && isVisible) zoneLayer.removeLayer(polygon);
   }
 }
 
+function renderMapZones() {
+  zoneLayer.clearLayers();
+  zonePolygonLayers.clear();
+  const categories = new Map(getMapZoneCategoryOptions().map(category => [category.id, category]));
+  for (const zone of mapZones) {
+    const category = categories.get(zone.categoryId);
+    const categoryName = category?.name || getMapZoneCategoryName(zone.categoryId);
+    const color = zone.color || (zone.categoryId ? hashColor(zone.categoryId) : DEFAULT_ZONE_CATEGORY.color);
+    const polygon = L.polygon(zone.points.map(point => [point.y, point.x]), {
+      color,
+      weight: 2.5,
+      opacity: 0.95,
+      fillColor: color,
+      fillOpacity: 0.2,
+      interactive: true
+    });
+    const description = zone.description ? '<div class="zonePopup__description">' + esc(zone.description).replace(/\\n/g, "<br>") + '</div>' : "";
+    polygon.bindPopup('<div class="zonePopup"><div class="zonePopup__category">' + esc(categoryName) + '</div><strong>' + esc(zone.name) + '</strong>' + description + '</div>');
+    zonePolygonLayers.set(zone.id, polygon);
+  }
+  syncMapZoneCategoryVisibility();
+}
 function redrawZoneDraft() {
   zoneDraftLayer.clearLayers();
   if (zoneDraftPoints.length >= 2) {
@@ -267,19 +312,25 @@ function finishZoneDrawing() {
   openModal("Новая зона", `
     <div class="formRow"><label for="zoneName">Название зоны</label><input class="field" id="zoneName" maxlength="100" placeholder="Например, Карьер у старого завода" /></div>
     <div class="formRow"><label for="zoneDescription">Описание</label><textarea class="field" id="zoneDescription" rows="3" placeholder="Что здесь можно собрать…"></textarea></div>
-    <div class="formRow"><label for="zoneCategory">Категория</label><input class="field" id="zoneCategory" value="${esc(zoneCategories[0]?.name || DEFAULT_ZONE_CATEGORY.name)}" disabled /></div>
-    <div class="formRow"><label for="zoneColor">Цвет области</label><input id="zoneColor" type="color" value="${zoneCategories[0]?.color || DEFAULT_ZONE_CATEGORY.color}" /></div>
+    <div class="formRow"><label for="zoneMapCategory">Категория карты</label>${buildMapZoneCategorySelect("zoneMapCategory")}<div class="muted">Зона будет показываться и скрываться вместе с выбранной категорией в боковой панели.</div></div>
+    <div class="formRow"><label for="zoneColor">Цвет области</label><input id="zoneColor" type="color" value="${DEFAULT_ZONE_CATEGORY.color}" /></div>
     <div class="modalActions"><button class="btn" id="zoneSaveBtn" type="button">Сохранить зону</button><button class="btn btn--ghost" id="zoneCancelSaveBtn" type="button">Отмена</button></div>
   `);
   document.getElementById("zoneCancelSaveBtn")?.addEventListener("click", closeModal);
   document.getElementById("zoneSaveBtn")?.addEventListener("click", async () => {
     const name = document.getElementById("zoneName")?.value.trim();
+    const categoryId = document.getElementById("zoneMapCategory")?.value || "";
     if (!name) { alert("Укажите название зоны."); return; }
+    if (!getMapZoneCategoryOptions().some(category => category.id === categoryId)) {
+      alert("Выберите категорию карты для новой зоны.");
+      return;
+    }
     const zone = {
-      id: crypto.randomUUID(), name,
+      id: crypto.randomUUID(),
+      name,
       description: document.getElementById("zoneDescription")?.value.trim() || "",
-      categoryId: zoneCategories[0]?.id || DEFAULT_ZONE_CATEGORY.id,
-      color: document.getElementById("zoneColor")?.value || DEFAULT_ZONE_CATEGORY.color,
+      categoryId,
+      color: document.getElementById("zoneColor")?.value || hashColor(categoryId),
       points
     };
     mapZones.push(zone);
@@ -293,47 +344,52 @@ function finishZoneDrawing() {
     }
   });
 }
-
 function openZonesManager() {
   if (!isZoneOwner() || !isAdmin) return;
   const zonesHtml = mapZones.length ? mapZones.map(zone => `
     <div class="zoneManager__item">
       <span class="zoneManager__swatch" style="background:${esc(zone.color)}"></span>
-      <span class="zoneManager__name">${esc(zone.name)}</span>
+      <span class="zoneManager__details"><span class="zoneManager__name">${esc(zone.name)}</span><span class="zoneManager__meta">${esc(getMapZoneCategoryName(zone.categoryId))}</span></span>
       <button class="btn btn--ghost" type="button" data-zone-edit="${esc(zone.id)}">Изменить</button>
       <button class="btn btn--ghost" type="button" data-zone-delete="${esc(zone.id)}">Удалить</button>
     </div>`).join("") : '<div class="muted">Пока нет ни одной зоны.</div>';
   openModal("Зоны карты", `
-    <div class="formRow"><label for="zoneCategoryRename">Название категории зон</label><div class="zoneManager__category"><input class="field" id="zoneCategoryRename" maxlength="60" value="${esc(zoneCategories[0]?.name || DEFAULT_ZONE_CATEGORY.name)}" /><input id="zoneCategoryColor" type="color" value="${zoneCategories[0]?.color || DEFAULT_ZONE_CATEGORY.color}" /><button class="btn btn--ghost" id="zoneCategorySaveBtn" type="button">Сохранить</button></div><div class="muted">Начальная категория создана как «Зоны сбора» — название и цвет можно изменить.</div></div>
+    <div class="helpText">Каждая зона привязывается к категории карты и отображается вместе с её фильтром. Старые зоны без привязки остаются видимыми, пока ты не назначишь им категорию.</div>
     <div class="zoneManager__list">${zonesHtml}</div>
     <div class="modalActions"><button class="btn" id="zoneCreateBtn" type="button">+ Нарисовать зону</button></div>
   `);
   document.getElementById("zoneCreateBtn")?.addEventListener("click", startZoneDrawing);
-  document.getElementById("zoneCategorySaveBtn")?.addEventListener("click", async () => {
-    const category = zoneCategories[0] || { ...DEFAULT_ZONE_CATEGORY };
-    category.name = document.getElementById("zoneCategoryRename")?.value.trim() || DEFAULT_ZONE_CATEGORY.name;
-    category.color = document.getElementById("zoneCategoryColor")?.value || DEFAULT_ZONE_CATEGORY.color;
-    zoneCategories = [category];
-    try { await saveMapZones(); renderMapZones(); openZonesManager(); }
-    catch (error) { alert("Не удалось сохранить категорию: " + error.message); }
-  });
   $modalBody?.querySelectorAll("[data-zone-edit]")?.forEach(button => button.addEventListener("click", () => {
     const zone = mapZones.find(item => item.id === button.dataset.zoneEdit);
     if (!zone) return;
+    const previous = { ...zone };
     openModal("Изменить зону", `
       <div class="formRow"><label for="zoneEditName">Название</label><input class="field" id="zoneEditName" maxlength="100" value="${esc(zone.name)}" /></div>
       <div class="formRow"><label for="zoneEditDescription">Описание</label><textarea class="field" id="zoneEditDescription" rows="3">${esc(zone.description)}</textarea></div>
-      <div class="formRow"><label for="zoneEditColor">Цвет области</label><input id="zoneEditColor" type="color" value="${zone.color}" /></div>
+      <div class="formRow"><label for="zoneEditMapCategory">Категория карты</label>${buildMapZoneCategorySelect("zoneEditMapCategory", getMapZoneCategoryOptions().some(category => category.id === zone.categoryId) ? zone.categoryId : "", true)}<div class="muted">При отключении категории в боковой панели эта зона тоже скроется.</div></div>
+      <div class="formRow"><label for="zoneEditColor">Цвет области</label><input id="zoneEditColor" type="color" value="${esc(zone.color)}" /></div>
       <div class="modalActions"><button class="btn" id="zoneEditSaveBtn" type="button">Сохранить</button><button class="btn btn--ghost" id="zoneEditGeometryBtn" type="button">Изменить контур</button><button class="btn btn--ghost" id="zoneEditCancelBtn" type="button">Назад</button></div>
     `);
     document.getElementById("zoneEditCancelBtn")?.addEventListener("click", openZonesManager);
     document.getElementById("zoneEditGeometryBtn")?.addEventListener("click", () => startZoneGeometryEdit(zone.id));
     document.getElementById("zoneEditSaveBtn")?.addEventListener("click", async () => {
+      const categoryId = document.getElementById("zoneEditMapCategory")?.value || "";
+      if (categoryId && !getMapZoneCategoryOptions().some(category => category.id === categoryId)) {
+        alert("Выберите существующую категорию карты.");
+        return;
+      }
       zone.name = document.getElementById("zoneEditName")?.value.trim() || zone.name;
       zone.description = document.getElementById("zoneEditDescription")?.value.trim() || "";
+      zone.categoryId = categoryId;
       zone.color = document.getElementById("zoneEditColor")?.value || zone.color;
-      try { await saveMapZones(); renderMapZones(); openZonesManager(); }
-      catch (error) { alert("Не удалось сохранить изменения: " + error.message); }
+      try {
+        await saveMapZones();
+        renderMapZones();
+        openZonesManager();
+      } catch (error) {
+        Object.assign(zone, previous);
+        alert("Не удалось сохранить изменения: " + error.message);
+      }
     });
   }));
   $modalBody?.querySelectorAll("[data-zone-delete]")?.forEach(button => button.addEventListener("click", async () => {
@@ -344,7 +400,6 @@ function openZonesManager() {
     catch (error) { alert("Не удалось удалить зону: " + error.message); }
   }));
 }
-
 map.setMaxBounds(bounds);
 map.options.maxBoundsViscosity = 1.0;
 
@@ -3432,6 +3487,7 @@ function undoLastMarkerMove() {
 
 function applyFiltersAndRender() {
   markerFiltersDirty = true;
+  syncMapZoneCategoryVisibility();
   scheduleMarkerRender();
 }
 
