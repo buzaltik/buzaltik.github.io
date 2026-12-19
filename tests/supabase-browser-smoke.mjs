@@ -443,7 +443,12 @@ try {
   const groupedZone = await waitFor("existing zone linked to a zone group", async () => {
     const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
     assert.ifError(error);
-    return data?.payload?.zones?.find(zone => zone.id === createdZone.id && zone.groupId === createdGroup.id) || null;
+    return data?.payload?.zones?.find(zone =>
+      zone.id === createdZone.id &&
+      zone.groupId === createdGroup.id &&
+      JSON.stringify(zone.resources || []) === JSON.stringify(["Медь", "Редкий кристалл"]) &&
+      zone.editorNotes === "Per-zone editor note"
+    ) || null;
   });
   assert.equal(groupedZone.categoryId, "medical");
   assert.deepEqual(groupedZone.resources, ["Медь", "Редкий кристалл"]);
