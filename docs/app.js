@@ -105,6 +105,7 @@ let zoneCategories = [{ ...DEFAULT_ZONE_CATEGORY }];
 let zoneGroups = [];
 let zoneGroupTransform = null;
 let zoneDraftGroupId = "";
+let zoneDraftEditZoneId = "";
 
 function getZoneGroup(zone) {
   return zone?.groupId ? zoneGroups.find(group => group.id === zone.groupId) || null : null;
@@ -311,6 +312,7 @@ function stopZoneDrawing() {
   zoneEditHandlesLayer.clearLayers();
   zoneDrawMode = false;
   zoneDraftGroupId = "";
+  zoneDraftEditZoneId = "";
   zoneDraftPoints = [];
   zoneDraftLayer.clearLayers();
   resetZoneEditToolbar();
@@ -407,11 +409,13 @@ function startZoneGroupTransform(groupId, mode) {
   map.getContainer().style.cursor = mode === "move" ? "move" : "nwse-resize";
 }
 
-function startZoneDrawing(groupId = "") {
+function startZoneDrawing(groupId = "", redrawZoneId = "") {
   if (!isZoneOwner() || !isAdmin) return;
   closeModal();
   zoneDrawMode = true;
-  zoneDraftGroupId = zoneGroups.some(group => group.id === groupId) ? groupId : "";
+  const redrawZone = mapZones.find(zone => zone.id === redrawZoneId) || null;
+  zoneDraftEditZoneId = redrawZone?.id || "";
+  zoneDraftGroupId = redrawZone?.groupId || (zoneGroups.some(group => group.id === groupId) ? groupId : "");
   zoneDraftPoints = [];
   zoneDraftLayer.clearLayers();
   if ($zoneDrawToolbar) {
@@ -465,7 +469,26 @@ function finishZoneDrawing() {
   if (!zoneDrawMode || zoneDraftPoints.length < 3) { alert("Для создания зоны поставьте минимум три точки."); return; }
   const points = zoneDraftPoints.map(point => ({ ...point }));
   const draftGroupId = zoneDraftGroupId;
+  const redrawZoneId = zoneDraftEditZoneId;
   stopZoneDrawing();
+  if (redrawZoneId) {
+    const zone = mapZones.find(item => item.id === redrawZoneId);
+    if (!zone) { alert("Исходный участок больше не найден."); return; }
+    const previousPoints = zone.points.map(point => ({ ...point }));
+    zone.points = points;
+    void (async () => {
+      try {
+        await saveMapZones();
+        renderMapZones();
+        openZonesManager();
+      } catch (error) {
+        zone.points = previousPoints;
+        renderMapZones();
+        alert("Не удалось перерисовать участок: " + error.message);
+      }
+    })();
+    return;
+  }
   const group = zoneGroups.find(item => item.id === draftGroupId) || null;
   const html = '<div class="formRow"><label for="zoneName">Название участка</label><input class="field" id="zoneName" maxlength="100" placeholder="Например, Северный участок"></div>' +
     '<div class="formRow"><label for="zoneDescription">Описание участка</label><textarea class="field" id="zoneDescription" rows="3" placeholder="Особенности именно этого участка…"></textarea></div>' +
@@ -594,13 +617,14 @@ function openZonesManager() {
       '<div class="formRow"><label for="zoneEditGroup">Папка зон</label>' + buildZoneGroupSelect("zoneEditGroup", zone.groupId || "") + '</div>' +
       '<div class="formRow"><label for="zoneEditMapCategory">Категория карты</label>' + buildMapZoneCategorySelect("zoneEditMapCategory", getZoneCategoryId(zone), true) + '</div>' +
       '<div class="formRow"><label for="zoneEditColor">Цвет области</label><input id="zoneEditColor" type="color" value="' + esc(getZoneColor(zone)) + '"></div>' +
-      '<div class="modalActions"><button class="btn" id="zoneEditSaveBtn" type="button">Сохранить</button><button class="btn btn--ghost" id="zoneEditGeometryBtn" type="button">Изменить контур</button><button class="btn btn--ghost" id="zoneEditCancelBtn" type="button">Назад</button></div>';
+      '<div class="modalActions"><button class="btn" id="zoneEditSaveBtn" type="button">Сохранить</button><button class="btn btn--ghost" id="zoneEditGeometryBtn" type="button">Изменить точки</button><button class="btn btn--ghost" id="zoneEditRedrawBtn" type="button">Перерисовать</button><button class="btn btn--ghost" id="zoneEditCancelBtn" type="button">Назад</button></div>';
     openModal("Изменить участок", form);
     const gs = document.getElementById("zoneEditGroup"), cs = document.getElementById("zoneEditMapCategory"), ci = document.getElementById("zoneEditColor");
     const sync = () => { const g = zoneGroups.find(item => item.id === gs?.value); cs.disabled = !!g; ci.disabled = !!g; if (g) { cs.value = g.categoryId || ""; ci.value = g.color; } };
     gs?.addEventListener("change", sync); sync();
     document.getElementById("zoneEditCancelBtn")?.addEventListener("click", openZonesManager);
     document.getElementById("zoneEditGeometryBtn")?.addEventListener("click", () => startZoneGeometryEdit(zone.id));
+    document.getElementById("zoneEditRedrawBtn")?.addEventListener("click", () => startZoneDrawing(zone.groupId || "", zone.id));
     document.getElementById("zoneEditSaveBtn")?.addEventListener("click", async () => {
       const g = zoneGroups.find(item => item.id === gs?.value) || null;
       const categoryId = g?.categoryId || cs?.value || "";
