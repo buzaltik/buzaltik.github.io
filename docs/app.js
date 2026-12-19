@@ -712,6 +712,28 @@ function openZoneGroupEditor(groupId = "") {
 }
 
 
+
+function openZoneContextMenu(zoneId) {
+  if (!isZoneOwner() || !isAdmin) return;
+  const zone = mapZones.find(item => item.id === zoneId);
+  if (!zone) return;
+  const html = '<div class="helpText">Выберите действие для полигона «' + esc(zone.name) + '».</div>' +
+    '<div class="zoneContextMenu">' +
+    '<button class="btn" id="zoneContextEditBtn" type="button">Изменить название и сведения</button>' +
+    '<button class="btn btn--ghost" id="zoneContextVerticesBtn" type="button">Изменить вершины контура</button>' +
+    '<button class="btn btn--ghost" id="zoneContextAppendBtn" type="button">Дорисовать границу (добавить точки)</button>' +
+    '<button class="btn btn--ghost" id="zoneContextMoveBtn" type="button">Перенести всю зону</button>' +
+    '<button class="btn btn--ghost" id="zoneContextScaleBtn" type="button">Увеличить / уменьшить</button>' +
+    '<button class="btn btn--ghost" id="zoneContextRedrawBtn" type="button">Перерисовать с нуля</button></div>';
+  openModal("Редактирование зоны", html);
+  document.getElementById("zoneContextEditBtn")?.addEventListener("click", () => openZoneEditor(zone.id, false));
+  document.getElementById("zoneContextVerticesBtn")?.addEventListener("click", () => startZoneGeometryEdit(zone.id, false));
+  document.getElementById("zoneContextAppendBtn")?.addEventListener("click", () => startZoneAppendPoints(zone.id, false));
+  document.getElementById("zoneContextMoveBtn")?.addEventListener("click", () => startZoneSingleTransform(zone.id, "move", false));
+  document.getElementById("zoneContextScaleBtn")?.addEventListener("click", () => startZoneSingleTransform(zone.id, "scale", false));
+  document.getElementById("zoneContextRedrawBtn")?.addEventListener("click", () => startZoneDrawing(zone.groupId || "", zone.id, false));
+}
+
 function openZoneEditor(zoneId, returnToManager = true) {
   if (!isZoneOwner() || !isAdmin) return;
   const zone = mapZones.find(item => item.id === zoneId);
@@ -737,7 +759,7 @@ function openZoneEditor(zoneId, returnToManager = true) {
   document.getElementById("zoneEditAppendBtn")?.addEventListener("click", () => startZoneAppendPoints(zone.id, returnToManager));
   document.getElementById("zoneEditMoveBtn")?.addEventListener("click", () => startZoneSingleTransform(zone.id, "move", returnToManager));
   document.getElementById("zoneEditScaleBtn")?.addEventListener("click", () => startZoneSingleTransform(zone.id, "scale", returnToManager));
-  document.getElementById("zoneEditRedrawBtn")?.addEventListener("click", () => startZoneDrawing(zone.groupId || "", zone.id));
+  document.getElementById("zoneEditRedrawBtn")?.addEventListener("click", () => startZoneDrawing(zone.groupId || "", zone.id, returnToManager));
   document.getElementById("zoneEditSaveBtn")?.addEventListener("click", async () => {
     const g = zoneGroups.find(item => item.id === gs?.value) || null;
     const categoryId = g?.categoryId || cs?.value || "";
