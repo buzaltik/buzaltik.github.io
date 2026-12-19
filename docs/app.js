@@ -312,19 +312,25 @@ function finishZoneDrawing() {
   openModal("Новая зона", `
     <div class="formRow"><label for="zoneName">Название зоны</label><input class="field" id="zoneName" maxlength="100" placeholder="Например, Карьер у старого завода" /></div>
     <div class="formRow"><label for="zoneDescription">Описание</label><textarea class="field" id="zoneDescription" rows="3" placeholder="Что здесь можно собрать…"></textarea></div>
-    <div class="formRow"><label for="zoneCategory">Категория</label><input class="field" id="zoneCategory" value="${esc(zoneCategories[0]?.name || DEFAULT_ZONE_CATEGORY.name)}" disabled /></div>
-    <div class="formRow"><label for="zoneColor">Цвет области</label><input id="zoneColor" type="color" value="${zoneCategories[0]?.color || DEFAULT_ZONE_CATEGORY.color}" /></div>
+    <div class="formRow"><label for="zoneMapCategory">Категория карты</label>${buildMapZoneCategorySelect("zoneMapCategory")}<div class="muted">Зона будет показываться и скрываться вместе с выбранной категорией в боковой панели.</div></div>
+    <div class="formRow"><label for="zoneColor">Цвет области</label><input id="zoneColor" type="color" value="${DEFAULT_ZONE_CATEGORY.color}" /></div>
     <div class="modalActions"><button class="btn" id="zoneSaveBtn" type="button">Сохранить зону</button><button class="btn btn--ghost" id="zoneCancelSaveBtn" type="button">Отмена</button></div>
   `);
   document.getElementById("zoneCancelSaveBtn")?.addEventListener("click", closeModal);
   document.getElementById("zoneSaveBtn")?.addEventListener("click", async () => {
     const name = document.getElementById("zoneName")?.value.trim();
+    const categoryId = document.getElementById("zoneMapCategory")?.value || "";
     if (!name) { alert("Укажите название зоны."); return; }
+    if (!getMapZoneCategoryOptions().some(category => category.id === categoryId)) {
+      alert("Выберите категорию карты для новой зоны.");
+      return;
+    }
     const zone = {
-      id: crypto.randomUUID(), name,
+      id: crypto.randomUUID(),
+      name,
       description: document.getElementById("zoneDescription")?.value.trim() || "",
-      categoryId: zoneCategories[0]?.id || DEFAULT_ZONE_CATEGORY.id,
-      color: document.getElementById("zoneColor")?.value || DEFAULT_ZONE_CATEGORY.color,
+      categoryId,
+      color: document.getElementById("zoneColor")?.value || hashColor(categoryId),
       points
     };
     mapZones.push(zone);
@@ -338,7 +344,6 @@ function finishZoneDrawing() {
     }
   });
 }
-
 function openZonesManager() {
   if (!isZoneOwner() || !isAdmin) return;
   const zonesHtml = mapZones.length ? mapZones.map(zone => `
