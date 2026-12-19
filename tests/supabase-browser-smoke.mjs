@@ -563,9 +563,36 @@ try {
       : null;
   }, 20000);
   assert.ok(lootApprovedState.payload.points.find(item => item.id === "ci-point").loot.includes("Browser suggested ore"));
-  await contributorPage.waitForFunction(() =>
-    rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
-  null, { timeout: 15000 });
+  try {
+    await contributorPage.waitForFunction(() =>
+      rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
+    null, { timeout: 15000 });
+  } catch (error) {
+    const syncDiagnostic = await contributorPage.evaluate(async () => {
+      const { data, error: stateError } = await supabaseClient.from("map_state").select("payload,revision").eq("id", "main").single();
+      const localPoint = rawPoints.find(item => item.id === "ci-point");
+      const basePoint = cloudSyncedPayload?.points?.find(item => item.id === "ci-point");
+      const serverPoint = data?.payload?.points?.find(item => item.id === "ci-point");
+      return {
+        userId: currentUser?.id || null,
+        role: currentRole,
+        mapApproved,
+        editorAuthorized,
+        cloudReady,
+        realtimeUserId,
+        channelState: realtimeChannel?.state || null,
+        mapRevision,
+        serverRevision: data?.revision ?? null,
+        stateError: stateError?.message || null,
+        localLoot: localPoint?.loot || null,
+        baseLoot: basePoint?.loot || null,
+        serverLoot: serverPoint?.loot || null,
+        queueLength: readMapOperationQueue().length,
+        syncStatus: document.getElementById("syncStatus")?.textContent || ""
+      };
+    });
+    throw new Error(`Contributor missed the approved live map update: ${JSON.stringify(syncDiagnostic)}; ${error.message}`);
+  }
 
   // A registered user can suggest loot for the whole category, not just one point.
   await contributorPage.evaluate(() => openProposalForm("edit", { point: rawPoints.find(item => item.id === "ci-point") }));
