@@ -378,6 +378,9 @@ try {
   }, 20000);
   assert.equal(mergedState.payload.points[0].name, "Owner browser edit");
   assert.equal(mergedState.payload.points[0].desc, "Editor browser edit");
+  await ownerPage.waitForFunction(() => document.getElementById("globalSaveProgress")?.classList.contains("globalSaveProgress--success"));
+  assert.equal(await ownerPage.locator("#globalSaveProgress").evaluate(element => getComputedStyle(element).pointerEvents), "none",
+    "A completed success notification must not intercept clicks on editor controls");
 
   await Promise.all([
     ownerPage.waitForFunction(() => {
