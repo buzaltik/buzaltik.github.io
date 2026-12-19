@@ -4085,30 +4085,50 @@ function openNicknameModal(required = false) {
 }
 
 async function openContributorLeaderboard() {
-  openModal("ТОП ВКЛАД В РАЗВИТИЕ", '<div class="proposalEmpty">Загружаю рейтинг участников…</div>');
-  const { data, error } = await supabaseClient.rpc("get_contributor_leaderboard");
+  const isOwner = currentRole === "owner";
+  openModal("ТОП ВКЛАД В РАЗВИТИЕ", "<div class=\"proposalEmpty\">Загружаю рейтинг участников…</div>");
+  const { data, error } = await supabaseClient.rpc(isOwner ? "get_contributor_leaderboard_admin" : "get_contributor_leaderboard");
   if (error) {
-    $modalBody.innerHTML = `<div class="helpText">Не удалось загрузить рейтинг.</div><div class="helpText hint--error">${esc(error.message)}. Возможно, ещё не выполнена миграция профилей и рейтинга.</div>`;
+    $modalBody.innerHTML = `<div class="helpText">Не удалось загрузить рейтинг.</div><div class="helpText hint--error">${esc(error.message)}. Возможно, ещё не выполнена миграция рейтинга.</div>`;
     return;
   }
   const rows = Array.isArray(data) ? data : [];
-  if (!rows.length) {
-    $modalBody.innerHTML = '<div class="proposalEmpty">Пока нет принятых предложений. Станьте первым участником рейтинга!</div>';
-    return;
-  }
+  const activeRows = isOwner ? rows.filter(row => !row.is_hidden) : rows;
+  const hiddenRows = isOwner ? rows.filter(row => row.is_hidden) : [];
   const medals = ["🥇", "🥈", "🥉"];
-  $modalBody.innerHTML = `
-    <div class="contributorIntro">Участники, чьи предложения по добавлению и исправлению меток были приняты владельцем карты.</div>
-    <div class="contributorList">${rows.map((row, index) => `
-      <div class="contributorRow ${currentUser && row.is_self ? "contributorRow--self" : ""}">
-        <span class="contributorRank">${medals[index] || (index + 1)}</span>
-        <div class="contributorIdentity"><strong>${esc(row.nickname)}</strong>${currentUser && row.is_self ? '<span>Это вы</span>' : ""}</div>
-        <strong class="contributorScore">${Number(row.accepted_count) || 0}</strong>
-      </div>`).join("")}</div>
+  const renderRows = (items, hidden = false) => items.map((row, index) => {
+    const rank = index + 1;
+    const identity = isOwner
+      ? `<div class="contributorIdentity"><strong>${esc(row.nickname)}</strong>${currentUser && row.user_id === currentUser.id ? "<span>Это вы</span>" : ""}</div>`
+      : `<div class="contributorIdentity"><strong>${esc(row.nickname)}</strong>${currentUser && row.is_self ? "<span>Это вы</span>" : ""}</div>`;
+    const control = isOwner ? `<button class="btn btn--ghost" type="button" data-leaderboard-user="${esc(row.user_id)}" data-leaderboard-hidden="${hidden ? "false" : "true"}">${hidden ? "Вернуть в топ" : "Убрать из топа"}</button>` : "";
+    return `<div class="contributorRow ${currentUser && (row.user_id === currentUser.id || row.is_self) ? "contributorRow--self" : ""}">
+      <span class="contributorRank">${medals[index] || rank}</span>
+      ${identity}
+      <strong class="contributorScore">${Number(row.accepted_count) || 0}</strong>
+      ${control}
+    </div>`;
+  }).join("");
+  const activeHtml = renderRows(activeRows);
+  const hiddenHtml = renderRows(hiddenRows, true);
+  const intro = "<div class=\"contributorIntro\">Участники, чьи предложения по добавлению и исправлению меток были приняты владельцем карты.</div>";
+  $modalBody.innerHTML = `${intro}
+    ${isOwner ? "<div class=\"helpText\">Управление рейтингом: скрытие убирает участника только из публичного топа. Его аккаунт и принятые предложения сохраняются.</div>" : ""}
+    <div class="contributorList">${activeHtml || "<div class=\"proposalEmpty\">Пока нет участников в публичном рейтинге.</div>"}</div>
+    ${isOwner ? `<div class="contributorIntro">Скрытые участники (${hiddenRows.length})</div><div class="contributorList">${hiddenHtml || "<div class=\"helpText\">Скрытых участников нет.</div>"}</div>` : ""}
     <div class="helpText contributorFootnote">Учитываются только принятые предложения на добавление и исправление меток. Жалобы и отклонённые предложения не начисляют баллы.</div>
   `;
+  if (isOwner) $modalBody.querySelectorAll("button[data-leaderboard-user]").forEach(button => button.addEventListener("click", async () => {
+    const userId = button.getAttribute("data-leaderboard-user") || "";
+    const hidden = button.getAttribute("data-leaderboard-hidden") === "true";
+    const question = hidden ? "Вернуть этого участника в публичный топ?" : "Убрать этого участника из публичного топа? Принятые предложения и аккаунт останутся без изменений.";
+    if (!confirm(question)) return;
+    button.disabled = true;
+    const { error: updateError } = await supabaseClient.rpc("set_contributor_leaderboard_hidden", { p_user_id: userId, p_hidden: hidden });
+    if (updateError) { alert("Не удалось изменить рейтинг: " + updateError.message); button.disabled = false; return; }
+    await openContributorLeaderboard();
+  }));
 }
-
 async function refreshCurrentUser(user, enterEditor = false) {
   const wasApproved = mapApproved;
   const previousUserId = currentUser?.id || null;
@@ -5261,6 +5281,7 @@ async function openEditorAccessModal(view = "registrations") {
       action = `<button class="btn" type="button" data-grant-email="${esc(entry.email || "")}" ${editorAlreadyAssigned ? "disabled" : ""}>Выдать редактора</button><button class="btn danger" type="button" data-access-email="${esc(entry.email || "")}" data-access-status="denied">Закрыть доступ к карте</button>`;
     }
     if (view === "accounts" && editorAuthorized) action = `<button class="btn btn--ghost" type="button" data-force-nickname="${esc(entry.email || "")}" data-current-nickname="${esc(entry.nickname || "")}">Сменить никнейм</button>${action}`;
+    if (currentRole === "owner" && !confirmed) action += `<button class="btn btn--ghost" type="button" data-confirm-email-user="${esc(entry.user_id || "")}">Подтвердить Email вручную</button>`;
     return `<div class="accessRow"><div><strong>${esc(entry.nickname || "Никнейм не указан")} · ${esc(entry.email || "Без адреса")}</strong><div class="accessRow__meta"><span>Регистрация: ${esc(dateText)}</span><span>${roleLabel}</span><span>${esc(accessLabel)}</span><span>${confirmed ? "Почта подтверждена" : "Ожидает подтверждения почты"}</span></div></div><div class="accessRow__actions">${action}</div></div>`;
   }).join("");
   const modalTitle = view === "registrations" ? "Подтверждение регистрации" : "Зарегистрированные аккаунты";
@@ -5270,6 +5291,7 @@ async function openEditorAccessModal(view = "registrations") {
   const emptyMessage = view === "registrations" ? "Новых регистраций, ожидающих подтверждения, нет." : "Зарегистрированных аккаунтов пока нет.";
   openModal(modalTitle, `
     ${currentRole === "owner" ? `<div class="accessTabs"><button class="btn ${view === "registrations" ? "" : "btn--ghost"}" type="button" data-access-tab="registrations">Регистрации</button><button class="btn btn--ghost" type="button" data-access-tab="tickets">Сообщения об ошибках</button></div>` : ""}<div class="helpText">${error ? "Список аккаунтов сейчас недоступен." : modalHelp}</div>
+    ${currentRole === "owner" && view === "accounts" ? "<div class=\"formActions\"><button class=\"btn\" type=\"button\" data-create-test-account>Создать тестовый аккаунт без Email-подтверждения</button></div>" : ""}
     ${error ? `<div class="helpText hint--error">Не удалось загрузить пользователей: ${esc(error.message)}. Выполните исправленное SQL-обновление из <code>supabase/migrations/20261217_registration_notifications.sql</code>.</div>` : ""}
     <div class="accessList">${registeredUsers || (!error ? `<div class="helpText">${emptyMessage}</div>` : "")}</div>
     <div id="editorAccessNotice" class="helpText" role="status"></div>
@@ -5289,6 +5311,40 @@ async function openEditorAccessModal(view = "registrations") {
     const { error: nicknameError } = await supabaseClient.rpc("set_registered_map_user_nickname", { p_email: email, p_nickname: cleanNickname });
     if (nicknameError) { alert("Не удалось изменить никнейм: " + nicknameError.message); button.disabled = false; return; }
     await openEditorAccessModal("accounts");
+  }));
+  $modalBody?.querySelectorAll("button[data-confirm-email-user]").forEach(button => button.addEventListener("click", async () => {
+    const userId = button.getAttribute("data-confirm-email-user") || "";
+    if (!userId || !confirm("Вручную подтвердить Email этого аккаунта? Пользователь не получит письмо, а доступ к карте всё равно нужно одобрить отдельно.")) return;
+    button.disabled = true;
+    const { data, error: confirmError } = await supabaseClient.functions.invoke("map-admin-users", { body: { action: "confirm_email", user_id: userId } });
+    if (confirmError || data?.error) {
+      alert("Не удалось подтвердить Email: " + (confirmError?.message || data?.error || "неизвестная ошибка"));
+      button.disabled = false;
+      return;
+    }
+    await openEditorAccessModal(view);
+  }));
+  $modalBody?.querySelectorAll("button[data-create-test-account]").forEach(button => button.addEventListener("click", async () => {
+    if (!confirm("Создать случайный тестовый аккаунт? Email будет сразу подтверждён, а доступ к просмотру карты одобрен. Адрес @example.com не предназначен для получения писем.")) return;
+    button.disabled = true;
+    button.textContent = "Создаю аккаунт…";
+    const { data, error: createError } = await supabaseClient.functions.invoke("map-admin-users", { body: { action: "create_test_account" } });
+    if (createError || data?.error || !data?.account) {
+      alert("Не удалось создать тестовый аккаунт: " + (createError?.message || data?.error || "неизвестная ошибка"));
+      button.disabled = false;
+      button.textContent = "Создать тестовый аккаунт без Email-подтверждения";
+      return;
+    }
+    const account = data.account;
+    const notice = document.getElementById("editorAccessNotice");
+    if (notice) notice.innerHTML = `<div class="helpText"><strong>Тестовый аккаунт создан.</strong> Сохраните данные сейчас — пароль повторно не показывается.</div><div class="accessRow"><div><strong>${esc(account.nickname)}</strong><div class="accessRow__meta">Email: ${esc(account.email)}<br>Пароль: ${esc(account.password)}<br>Email подтверждён · Доступ к карте одобрен</div></div><button class="btn btn--ghost" type="button" data-copy-test-account>Скопировать данные</button></div>`;
+    const copyButton = notice?.querySelector("[data-copy-test-account]");
+    copyButton?.addEventListener("click", async () => {
+      const text = `Логин: ${account.email}\nПароль: ${account.password}\nНикнейм: ${account.nickname}`;
+      try { await navigator.clipboard.writeText(text); copyButton.textContent = "Скопировано"; }
+      catch { alert(text); }
+    });
+    button.textContent = "Тестовый аккаунт создан";
   }));
   $modalBody?.querySelectorAll("button[data-grant-email]").forEach(button => {
     button.addEventListener("click", async () => {
