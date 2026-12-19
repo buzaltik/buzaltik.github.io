@@ -901,3 +901,18 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 /* Only separate the popup title when descriptive content follows it. */
 .pointCard__header{padding-bottom:0;border-bottom:0}
 .pointCard__header--divider{padding-bottom:9px;border-bottom:1px solid rgba(240,75,36,.22)}
+
+/* Marker type picker: keep long loot descriptions inside each card. */
+.markerMenu__categories{grid-template-columns:repeat(2,minmax(0,1fr))}
+.markerChoice{box-sizing:border-box;width:100%;max-width:100%;min-width:0;align-items:flex-start;overflow:hidden}
+.markerChoice__copy{min-width:0;max-width:100%;overflow:hidden}
+.markerChoice__copy b{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.markerChoice__copy small{display:-webkit-box;max-width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:normal;overflow-wrap:anywhere;word-break:break-word;line-height:1.25;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.markerChoice__plus{flex:0 0 14px;align-self:center;text-align:center}
+@media(max-width:390px){
+  .markerMenu{padding:12px}
+  .markerMenu__categories{gap:5px}
+  .markerChoice{gap:6px;padding:6px}
+  .markerChoice__icon,.markerChoice__dot{width:25px;height:25px;flex-basis:25px}
+  .markerChoice__copy small{font-size:8px}
+}
