@@ -292,7 +292,7 @@ button{color:inherit}
 .usageGuide{display:grid;gap:13px}
 .usageGuide section{padding:10px 12px;border:1px solid #493027;border-radius:12px;background:rgba(30,23,39,.48)}
 .usageGuide h3{margin:0 0 6px;color:#fff1e8;font-size:12px}
-.usageGuide ul{display:grid;gap:5px;margin:0;padding-left:17px;color:#cbb8ad;font-size:10px;line-height:1.5}
+.usageGuide ul,.usageGuide ol{display:grid;gap:5px;margin:0;padding-left:17px;color:#cbb8ad;font-size:10px;line-height:1.5}
 .usageGuide p{margin:0;color:#cbb8ad;font-size:10px;line-height:1.55}
 .usageGuide a{color:#ffd0b6;text-decoration:underline;text-underline-offset:2px}
 .usageGuide__upsell{border-color:#8a3820!important;background:linear-gradient(135deg,rgba(240,75,36,.12),rgba(23,17,14,.72))!important}
