@@ -1,8 +1,21 @@
-import { createClient } from "npm:@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2.120.1";
+
+function readDefaultKey(jsonName: string, legacyName: string): string {
+  const raw = Deno.env.get(jsonName) || "";
+  if (raw) {
+    try {
+      const keys = JSON.parse(raw);
+      if (typeof keys?.default === "string" && keys.default) return keys.default;
+    } catch {
+      console.error("Could not parse Supabase key set:", jsonName);
+    }
+  }
+  return Deno.env.get(legacyName) || "";
+}
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SUPABASE_ANON_KEY = readDefaultKey("SUPABASE_PUBLISHABLE_KEYS", "SUPABASE_ANON_KEY");
+const SUPABASE_SERVICE_ROLE_KEY = readDefaultKey("SUPABASE_SECRET_KEYS", "SUPABASE_SERVICE_ROLE_KEY");
 const ALLOWED_ORIGINS = new Set([
   "https://buzaltik.github.io",
   "http://localhost:8000",
