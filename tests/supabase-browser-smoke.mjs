@@ -674,6 +674,16 @@ try {
   });
 
 
+  // Proposal review leaves the admin modal open. Close both modal layers
+  // before exercising the map-level conflict resolver underneath them.
+  await Promise.all([ownerPage, editorPage, contributorPage].map(async page => {
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => {
+      const modal = document.getElementById("adminModal");
+      return !modal || modal.getAttribute("aria-hidden") === "true";
+    }, null, { timeout: 10000 });
+  }));
+
   // Exercise a true same-field collision through the real browser app save
   // pipeline, bypassing form-level draft merging. This isolates the operation
   // queue and server-side base-value guard from pointer/form timing.
