@@ -109,10 +109,36 @@ let zoneEditingId = null;
 let zoneEditingOriginal = null;
 let zoneEditHandlesLayer = L.layerGroup().addTo(map);
 let zoneLayer = L.layerGroup().addTo(map);
+let zonePolygonLayers = new Map();
 let zoneDraftLayer = L.layerGroup().addTo(map);
 
 function isZoneOwner() {
   return currentRole === "owner";
+}
+
+function getMapZoneCategoryOptions() {
+  const ids = [...new Set([
+    ...(Array.isArray(categoryOrder) ? categoryOrder : []),
+    ...Object.keys(categoryMeta || {}),
+    ...(Array.isArray(rawPoints) ? rawPoints.map(point => point.category) : [])
+  ])].filter(category => typeof category === "string" && category && category !== "other");
+  return ids.map(id => ({ id, name: getCategoryTitle(id) || id }));
+}
+
+function getMapZoneCategoryName(categoryId) {
+  return getMapZoneCategoryOptions().find(category => category.id === categoryId)?.name
+    || (categoryId ? "Категория удалена" : "Не привязана — показывается всегда");
+}
+
+function buildMapZoneCategorySelect(id, selectedId = "", allowUnassigned = false) {
+  const categories = getMapZoneCategoryOptions();
+  const placeholder = allowUnassigned
+    ? `<option value="" ${selectedId ? "" : "selected"}>Не привязана — показывать всегда</option>`
+    : `<option value="" disabled ${selectedId ? "" : "selected"}>Выберите категорию карты</option>`;
+  return `<select class="field" id="${esc(id)}" ${allowUnassigned ? "" : "required"}>
+    ${placeholder}
+    ${categories.map(category => `<option value="${esc(category.id)}" ${category.id === selectedId ? "selected" : ""}>${esc(category.name)}</option>`).join("")}
+  </select>`;
 }
 
 function normalizeZoneData(payload) {
@@ -120,6 +146,7 @@ function normalizeZoneData(payload) {
     ? payload.categories.filter(item => item && typeof item.id === "string" && typeof item.name === "string" && /^#[0-9a-f]{6}$/i.test(item.color || ""))
     : [];
   zoneCategories = categories.length ? categories : [{ ...DEFAULT_ZONE_CATEGORY }];
+  const validMapCategoryIds = new Set(getMapZoneCategoryOptions().map(category => category.id));
   mapZones = (Array.isArray(payload?.zones) ? payload.zones : []).filter(zone =>
     zone && typeof zone.id === "string" && typeof zone.name === "string" &&
     Array.isArray(zone.points) && zone.points.length >= 3 &&
@@ -128,12 +155,12 @@ function normalizeZoneData(payload) {
     id: zone.id,
     name: String(zone.name).slice(0, 100),
     description: String(zone.description || "").slice(0, 1000),
-    categoryId: zoneCategories.some(category => category.id === zone.categoryId) ? zone.categoryId : zoneCategories[0].id,
-    color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : zoneCategories[0].color,
+    // Legacy "Зоны сбора" ids are left unassigned until the owner chooses a map category.
+    categoryId: validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "",
+    color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : DEFAULT_ZONE_CATEGORY.color,
     points: zone.points.map(point => ({ x: Number(point.x), y: Number(point.y) }))
   }));
 }
-
 async function loadMapZones() {
   if (!supabaseClient) return;
   const { data, error } = await supabaseClient.from("map_zones").select("payload").eq("id", "main").maybeSingle();
