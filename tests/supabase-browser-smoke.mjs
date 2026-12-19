@@ -442,6 +442,46 @@ try {
     ownerPage.evaluate(() => readMapOperationQueue().length === 0)
   );
 
+  // A contributor can reposition a new marker before submitting its proposal.
+  const newMarkerName = `Browser positioned marker ${runId.slice(0, 8)}`;
+  await contributorPage.evaluate(name => {
+    openProposalForm("add", {
+      coordinates: { x: 90, y: 80 },
+      category: "medical",
+      markerType: { name, icon: null, loot: [] }
+    });
+  }, newMarkerName);
+  await contributorPage.locator("#proposalMoveBtn").waitFor({ state: "visible", timeout: 10000 });
+  await contributorPage.locator("#proposalMoveBtn").click();
+  await contributorPage.locator("#proposalMoveMode").waitFor({ state: "visible", timeout: 5000 });
+  await contributorPage.evaluate(() => {
+    if (!proposalMoveMarker) throw new Error("New marker move mode did not create a draggable marker");
+    proposalMoveMarker.setLatLng([123.45, 234.56]);
+    proposalMoveMarker.fire("dragend");
+  });
+  await contributorPage.locator("#proposalName").waitFor({ state: "visible", timeout: 5000 });
+  assert.equal(await contributorPage.locator("#proposalName").inputValue(), newMarkerName,
+    "The new marker name must survive the move flow");
+  assert.equal(await contributorPage.locator("#proposalPositionLabel").innerText(), "Новое место выбрано на карте");
+  await contributorPage.locator("#proposalDescription").fill("Positioned by contributor before submission");
+  await contributorPage.locator("#proposalSubmitBtn").click();
+  const addProposal = await waitFor("the positioned new-marker proposal to be stored", async () => {
+    const { data, error } = await admin.from("map_proposals")
+      .select("id,kind,name,x,y,status,user_id")
+      .eq("kind", "add")
+      .eq("name", newMarkerName)
+      .eq("status", "pending")
+      .limit(1)
+      .maybeSingle();
+    assert.ifError(error);
+    return data || null;
+  });
+  assert.equal(addProposal.user_id, contributorId);
+  assert.equal(addProposal.x, 234.56);
+  assert.equal(addProposal.y, 123.45);
+  assert.ok(!(await readMapState()).payload.points.some(point => point.name === newMarkerName),
+    "A new marker proposal must not modify the public map before owner approval");
+
   // Loot edits are part of the existing point-correction proposal.
   // There must not be a separate "suggest resource" action or proposal kind.
   await contributorPage.evaluate(() => {
