@@ -516,7 +516,8 @@ try {
 
   // A registered user can suggest loot for the whole category, not just one point.
   await contributorPage.evaluate(() => openProposalForm("edit", { point: rawPoints.find(item => item.id === "ci-point") }));
-  await contributorPage.locator("#proposalLootScope").uncheck();
+  await contributorPage.locator('label[for="proposalLootScope"]').click();
+  await contributorPage.waitForFunction(() => !document.querySelector("#proposalLootScope")?.checked);
   await contributorPage.locator("#proposalLootInput").fill("Category flower");
   await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
