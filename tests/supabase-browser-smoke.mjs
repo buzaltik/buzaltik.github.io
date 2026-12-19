@@ -798,7 +798,7 @@ try {
   await liveNotice.waitFor({ state: "visible", timeout: 10000 });
   assert.match(await liveNotice.textContent(), /Общая версия этой метки обновилась/,
     "An editor must be warned when the point changes while its form is open");
-  await editorPage.locator('[data-close]').first().click();
+  await editorPage.keyboard.press("Escape");
   await ownerPage.waitForFunction(() => cloudSaveInFlight === false, null, { timeout: 10000 });
 
   const beforeUiOnlyChange = await readMapState();
