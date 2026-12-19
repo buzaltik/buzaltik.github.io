@@ -316,7 +316,7 @@ try {
       loot: []
     }],
     categoryOrder: ["medical", "resources"],
-    categoryMeta: { medical: { title: "Medical" }, resources: { title: "Resources" } },
+    categoryMeta: { medical: { title: "Medical", icon: "icons/medicine.png" }, resources: { title: "Resources" } },
     lootCatalog: ["Browser saved ore"],
     categoryFolders: [{ id: "folder-ci", name: "Browser CI folder" }],
     categoryFolderAssignments: { medical: "folder-ci" },
@@ -388,6 +388,131 @@ try {
   });
   assert.equal(editedZone.categoryId, "medical");
   await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
+
+  // Zone groups inherit shared category, color, icon mode and resource metadata.
+  await ownerPage.evaluate(() => openZonesManager());
+  await ownerPage.locator("#zoneGroupCreateBtn").click();
+  await ownerPage.locator("#zoneGroupName").fill("Browser scanner group");
+  await ownerPage.locator("#zoneGroupCategory").selectOption("medical");
+  await ownerPage.locator("#zoneGroupColor").fill("#7a55cc");
+  await ownerPage.locator("#zoneGroupIconMode").selectOption("category");
+  await ownerPage.locator("#zoneGroupDescription").fill("Shared scanner field description");
+  await ownerPage.locator("#zoneGroupResources").fill("Обсидиан\nЖелезо");
+  await ownerPage.locator("#zoneGroupEditorNotes").fill("Only visible to map editors");
+  await ownerPage.locator("#zoneGroupSaveBtn").click();
+  const createdGroup = await waitFor("zone group saved with resource metadata", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    return data?.payload?.groups?.find(group => group.name === "Browser scanner group" && group.resources?.includes("Обсидиан")) || null;
+  });
+  assert.equal(createdGroup.categoryId, "medical");
+  assert.equal(createdGroup.color, "#7a55cc");
+  assert.deepEqual(createdGroup.resources, ["Обсидиан", "Железо"]);
+  assert.equal(createdGroup.editorNotes, "Only visible to map editors");
+  const autoAssignedZone = await waitFor("all free zones of the selected category auto-assigned to the new group", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    return data?.payload?.zones?.find(zone => zone.id === createdZone.id && zone.groupId === createdGroup.id) || null;
+  });
+  assert.equal(autoAssignedZone.categoryId, "medical");
+
+  await ownerPage.evaluate(() => openZonesManager());
+  await ownerPage.locator(`[data-zone-edit="${createdZone.id}"]`).click();
+  await ownerPage.locator("#zoneEditGroup").selectOption(createdGroup.id);
+  await ownerPage.locator("#zoneEditResources").fill("Медь\nРедкий кристалл");
+  await ownerPage.locator("#zoneEditEditorNotes").fill("Per-zone editor note");
+  await ownerPage.locator("#zoneEditSaveBtn").click();
+  const groupedZone = await waitFor("existing zone linked to a zone group", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    return data?.payload?.zones?.find(zone => zone.id === createdZone.id && zone.groupId === createdGroup.id) || null;
+  });
+  assert.equal(groupedZone.categoryId, "medical");
+  assert.deepEqual(groupedZone.resources, ["Медь", "Редкий кристалл"]);
+  assert.equal(groupedZone.editorNotes, "Per-zone editor note");
+  await ownerPage.waitForFunction(zoneId => {
+    const layer = zonePolygonLayers.get(zoneId);
+    const polygon = layer?.getLayers?.().find(item => item instanceof L.Polygon);
+    return zoneLayer.getLayers().length === 1 && polygon?.getPopup?.()?.getContent?.().includes("Медь");
+  }, createdZone.id, { timeout: 10000 });
+  const groupedAppearance = await ownerPage.evaluate(zoneId => {
+    const layer = zonePolygonLayers.get(zoneId);
+    const layers = layer?.getLayers?.() || [];
+    const polygon = layers.find(item => item instanceof L.Polygon);
+    const iconMarker = layers.find(item => item instanceof L.Marker);
+    return {
+      topLevelLayers: zoneLayer.getLayers().length,
+      color: polygon?.options?.fillColor,
+      inheritedIcon: iconMarker?.options?.icon?.options?.html || "",
+      popup: polygon?.getPopup()?.getContent() || ""
+    };
+  }, createdZone.id);
+  assert.equal(groupedAppearance.topLevelLayers, 1);
+  assert.equal(groupedAppearance.color, "#7a55cc");
+  assert.match(groupedAppearance.inheritedIcon, /icons\/medicine\.png/);
+  assert.match(groupedAppearance.popup, /Обсидиан/);
+  assert.match(groupedAppearance.popup, /Медь/);
+  assert.match(groupedAppearance.popup, /Browser scanner group/);
+
+  await ownerPage.evaluate(() => closeModal());
+  await ownerPage.locator('input[type="checkbox"][data-cat="medical"]').uncheck();
+  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 0, null, { timeout: 10000 });
+  await ownerPage.locator('input[type="checkbox"][data-cat="medical"]').check();
+  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
+
+  // Moving the folder translates every polygon while keeping their relative layout.
+  const beforeGroupMove = (await admin.from("map_zones").select("payload").eq("id", "main").single());
+  assert.ifError(beforeGroupMove.error);
+  const oldFirstPoint = beforeGroupMove.data.payload.zones.find(zone => zone.id === createdZone.id).points[0];
+  await ownerPage.evaluate(groupId => {
+    startZoneGroupTransform(groupId, "move");
+    const handle = zoneEditHandlesLayer.getLayers()[0];
+    const current = handle.getLatLng();
+    handle.setLatLng([current.lat + 3, current.lng + 5]);
+    handle.fire("drag", { target: handle });
+    finishZoneDrawing();
+  }, createdGroup.id);
+  const movedZonePayload = await waitFor("group move persisted", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    const zone = data?.payload?.zones?.find(item => item.id === createdZone.id);
+    return zone && Math.abs(zone.points[0].x - (oldFirstPoint.x + 5)) < 0.02 && Math.abs(zone.points[0].y - (oldFirstPoint.y + 3)) < 0.02 ? zone : null;
+  });
+  assert.ok(movedZonePayload);
+
+  // Scaling a folder changes all its polygon dimensions around the shared center.
+  const beforeScale = movedZonePayload.points;
+  await ownerPage.evaluate(groupId => {
+    startZoneGroupTransform(groupId, "scale");
+    const handle = zoneEditHandlesLayer.getLayers()[0];
+    const current = handle.getLatLng();
+    handle.setLatLng([current.lat + 4, current.lng + 4]);
+    handle.fire("drag", { target: handle });
+    finishZoneDrawing();
+  }, createdGroup.id);
+  const scaledZone = await waitFor("group scale persisted", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    const zone = data?.payload?.zones?.find(item => item.id === createdZone.id);
+    return zone && (Math.abs(zone.points[1].x - beforeScale[1].x) > 0.1 || Math.abs(zone.points[2].y - beforeScale[2].y) > 0.1) ? zone : null;
+  });
+  assert.ok(scaledZone);
+  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
+
+  // Redrawing replaces only the selected polygon's geometry, not its group or metadata.
+  await ownerPage.evaluate(() => openZonesManager());
+  await ownerPage.locator(`[data-zone-edit="${createdZone.id}"]`).click();
+  await ownerPage.locator("#zoneEditRedrawBtn").click();
+  await ownerPage.evaluate(() => {
+    zoneDraftPoints = [{ x: 70, y: 70 }, { x: 82, y: 70 }, { x: 82, y: 84 }];
+    finishZoneDrawing();
+  });
+  await waitFor("redrawn zone geometry persisted", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    const zone = data?.payload?.zones?.find(item => item.id === createdZone.id && item.groupId === createdGroup.id);
+    return zone?.points?.[0]?.x === 70 && zone?.points?.[0]?.y === 70 ? zone : null;
+  });
 
   await Promise.all([
     ownerPage.evaluate(() => openPointEditor("ci-point")),

@@ -432,6 +432,29 @@ button{color:inherit}
 .zoneManager__category input[type=color]{width:42px;height:40px;padding:3px;border:1px solid var(--line-soft);border-radius:9px;background:#171211}
 @media(max-width:640px){.zoneDrawToolbar{top:94px;width:calc(100% - 24px);justify-content:center;flex-wrap:wrap}.zoneDrawToolbar span{width:100%;text-align:center}.zoneManager__item{flex-wrap:wrap}.zoneManager__name{min-width:100px}}
 
+
+.zoneManager__toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.zoneGroupCard{padding:12px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(255,255,255,.025)}
+.zoneGroupCard__head{display:flex;align-items:center;gap:9px;min-width:0}
+.zoneGroupCard__icon,.zoneGroupCard__iconFallback{width:34px;height:34px;flex:0 0 34px;border-radius:9px;object-fit:contain;background:rgba(255,255,255,.07);display:grid;place-items:center}
+.zoneGroupCard__identity{display:grid;gap:3px;flex:1;min-width:0}
+.zoneGroupCard__identity strong{font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.zoneGroupCard__identity small{font-size:10px;color:var(--text-muted)}
+.zoneGroupCard__actions{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+.zoneGroupCard__resources{display:flex;gap:5px;flex-wrap:wrap;margin:9px 0}
+.zoneGroupCard__resources span{padding:4px 8px;border-radius:20px;background:rgba(214,154,54,.13);border:1px solid rgba(214,154,54,.2);font-size:10px;color:var(--text)}
+.zonePopup__icon{display:block;width:34px;height:34px;object-fit:contain;margin:0 0 8px}
+.zonePopup__group{margin:2px 0 5px;color:#6b6259;font-size:11px;font-weight:700}
+.zonePopup__resources{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;align-items:center}
+.zonePopup__resources span{font-size:11px;font-weight:700}
+.zonePopup__resources em{font-style:normal;padding:3px 7px;border-radius:10px;background:#f0e2c6;color:#5a421b;font-size:10px}
+.zoneMapIcon{background:transparent;border:0}
+.zoneMapIcon img{display:block;width:30px;height:30px;object-fit:contain;filter:drop-shadow(0 2px 4px rgba(0,0,0,.8))}
+.zoneGroupTransformHandle{background:transparent;border:0}
+.zoneGroupTransformHandle span{display:grid;place-items:center;width:32px;height:32px;border:2px solid #fff;border-radius:50%;background:#a66a24;color:#fff;font-size:23px;font-weight:800;box-shadow:0 2px 10px rgba(0,0,0,.65)}
+.zoneGroupIconChoice{min-width:150px}
+@media(max-width:640px){.zoneGroupCard__head{flex-wrap:wrap}.zoneGroupCard__identity{min-width:100px}.zoneGroupCard__actions .btn{flex:1 1 44%}.zoneManager__toolbar .btn{flex:1}.zoneGroupCard{padding:10px}}
+
 .zoneVertexHandle{background:transparent;border:0}.zoneVertexHandle span{display:block;width:16px;height:16px;border:2px solid #fff;border-radius:50%;background:#d69a36;box-shadow:0 1px 8px rgba(0,0,0,.7)}
 
 
