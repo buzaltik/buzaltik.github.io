@@ -434,6 +434,20 @@ button{color:inherit}
 
 
 .zoneManager__toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+
+.zonePopup__title{display:block;margin:2px 0 7px;font-size:14px;line-height:1.3}
+.zoneGroupCard__head{flex-wrap:wrap}
+.zoneGroupCard__collapse{white-space:nowrap;min-width:94px}
+.zoneGroupCard__body[hidden]{display:none!important}
+.zoneGroupCard__body{padding-top:2px}
+.zoneContextMenu{display:grid;grid-template-columns:1fr;gap:8px;margin-top:12px}
+.zoneContextMenu .btn{text-align:left;justify-content:flex-start;white-space:normal;min-height:42px}
+.zoneEditActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:12px}
+.zoneEditActions .btn{min-height:42px;white-space:normal}
+.zoneVertexHandle{background:transparent!important;border:0!important}
+.zoneVertexHandle span{display:block;width:18px;height:18px;border:2px solid #fff;border-radius:50%;background:#c88735;box-shadow:0 1px 6px rgba(0,0,0,.8)}
+@media(max-width:640px){.zoneGroupCard__collapse{min-width:auto}.zoneEditActions{grid-template-columns:1fr}.zoneGroupCard__head{align-items:flex-start}}
+
 .zoneGroupCard{padding:12px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(255,255,255,.025)}
 .zoneGroupCard__head{display:flex;align-items:center;gap:9px;min-width:0}
 .zoneGroupCard__icon,.zoneGroupCard__iconFallback{width:34px;height:34px;flex:0 0 34px;border-radius:9px;object-fit:contain;background:rgba(255,255,255,.07);display:grid;place-items:center}
