@@ -169,6 +169,14 @@ function buildMapZoneCategorySelect(id, selectedId = "", allowUnassigned = false
 }
 
 function normalizeZoneData(payload) {
+  // Retain legacy zone-category definitions while migrating the editor to groups.
+  const legacyCategories = Array.isArray(payload?.categories)
+    ? payload.categories.filter(item =>
+        item && typeof item.id === "string" && typeof item.name === "string" &&
+        /^#[0-9a-f]{6}$/i.test(item.color || "")
+      )
+    : [];
+  zoneCategories = legacyCategories.length ? legacyCategories : [{ ...DEFAULT_ZONE_CATEGORY }];
   const validMapCategoryIds = new Set(getMapZoneCategoryOptions().map(category => category.id));
   zoneGroups = (Array.isArray(payload?.groups) ? payload.groups : []).filter(group =>
     group && typeof group.id === "string" && typeof group.name === "string"
