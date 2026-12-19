@@ -5225,6 +5225,17 @@ function openSupportTicketForm() {
   });
 }
 
+async function readFunctionErrorMessage(error, data) {
+  if (data?.error) return String(data.error);
+  const response = error?.context;
+  if (response && typeof response.clone === "function") {
+    const payload = await response.clone().json().catch(() => null);
+    if (payload?.error) return String(payload.error);
+    return `HTTP ${response.status || "unknown"}: ${error?.message || "ошибка Edge Function"}`;
+  }
+  return error?.message || "неизвестная ошибка";
+}
+
 async function renderSupportTickets() {
   if (currentRole !== "owner") return;
   $modalBody.innerHTML = '<div class="proposalEmpty">Загружаю сообщения об ошибках…</div>';
@@ -5318,7 +5329,7 @@ async function openEditorAccessModal(view = "registrations") {
     button.disabled = true;
     const { data, error: confirmError } = await supabaseClient.functions.invoke("map-admin-users", { body: { action: "confirm_email", user_id: userId } });
     if (confirmError || data?.error) {
-      alert("Не удалось подтвердить Email: " + (confirmError?.message || data?.error || "неизвестная ошибка"));
+      alert("Не удалось подтвердить Email: " + await readFunctionErrorMessage(confirmError, data));
       button.disabled = false;
       return;
     }
@@ -5330,7 +5341,7 @@ async function openEditorAccessModal(view = "registrations") {
     button.textContent = "Создаю аккаунт…";
     const { data, error: createError } = await supabaseClient.functions.invoke("map-admin-users", { body: { action: "create_test_account" } });
     if (createError || data?.error || !data?.account) {
-      alert("Не удалось создать тестовый аккаунт: " + (createError?.message || data?.error || "неизвестная ошибка"));
+      alert("Не удалось создать тестовый аккаунт: " + await readFunctionErrorMessage(createError, data));
       button.disabled = false;
       button.textContent = "Создать тестовый аккаунт без Email-подтверждения";
       return;
