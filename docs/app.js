@@ -3403,13 +3403,14 @@ function getPointPopupHtml(point) {
   const loot = getPointLoot(point);
   const lootHtml = loot.length ? `<section class="pointCard__loot"><div class="pointCard__sectionTitle">ДОБЫВАЕТСЯ</div><div class="pointCard__chips">${loot.map(item => `<span class="pointCard__chip">${esc(item)}</span>`).join("")}</div></section>` : "";
   const descriptionImage = point.descriptionImage ? (assetCache.get(point.descriptionImage) || point.descriptionImage) : "";
+  const hasDescriptionOrImage = !!(description || descriptionImage);
   const updatedRaw = point.updatedAt || point.updated_at || point.modifiedAt || point.createdAt || point.created_at || "";
   const updatedDate = updatedRaw ? new Date(updatedRaw) : null;
   const updatedLabel = updatedDate && !Number.isNaN(updatedDate.getTime()) ? new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" }).format(updatedDate) : "";
   const canPropose = !!(currentUser && mapApproved && !editorAuthorized);
   return `
     <article class="pointCard">
-      <header class="pointCard__header"><h3 class="pointCard__title">${esc(title)}</h3></header>
+      <header class="pointCard__header${hasDescriptionOrImage ? " pointCard__header--divider" : ""}"><h3 class="pointCard__title">${esc(title)}</h3></header>
       ${descriptionImage ? `<img class="popupDescriptionImage pointCard__image" src="${esc(descriptionImage)}" alt="${esc(title)}">` : ""}
       ${description ? `<section class="pointCard__description">${description}</section>` : ""}
       ${lootHtml}

@@ -897,3 +897,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .lootScopeSwitch__text small,.lootScopeSwitch__hint{font-size:10px;line-height:1.4;color:#bca49a}
 .lootScopeSwitch__hint{padding-left:50px}
 .proposalAttachmentPreview[hidden]{display:none!important}
+
+/* Only separate the popup title when descriptive content follows it. */
+.pointCard__header{padding-bottom:0;border-bottom:0}
+.pointCard__header--divider{padding-bottom:9px;border-bottom:1px solid rgba(240,75,36,.22)}
