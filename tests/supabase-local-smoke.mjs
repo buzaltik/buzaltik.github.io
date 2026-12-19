@@ -84,6 +84,71 @@ for (const [client, email] of [[ownerClient, ownerEmail], [editorClient, editorE
   assert.ok(data.session?.access_token, `Auth sign-in failed for ${email}`);
 }
 
+const contributorNickname = `Tester-${id.slice(0, 8)}`;
+const { error: profileError } = await admin.from("map_profiles").insert({
+  user_id: editorId,
+  nickname: contributorNickname
+});
+assert.ifError(profileError);
+
+const { error: acceptedProposalError } = await admin.from("map_proposals").insert({
+  user_id: editorId,
+  kind: "add",
+  x: 10,
+  y: 20,
+  category: "medical",
+  name: "CI accepted proposal",
+  description: "",
+  status: "approved"
+});
+assert.ifError(acceptedProposalError);
+
+const { data: registeredUsers, error: registeredUsersError } = await ownerClient.rpc("list_registered_map_users");
+assert.ifError(registeredUsersError);
+const registeredEditor = registeredUsers.find(user => user.user_id === editorId);
+assert.ok(registeredEditor, "Owner account list did not expose the registered user id");
+assert.equal(registeredEditor.nickname, contributorNickname);
+
+const { data: editorLeaderboard, error: editorLeaderboardError } = await editorClient.rpc("get_contributor_leaderboard_admin");
+assert.ok(editorLeaderboardError, "A non-owner unexpectedly accessed leaderboard administration");
+
+const { data: adminLeaderboard, error: adminLeaderboardError } = await ownerClient.rpc("get_contributor_leaderboard_admin");
+assert.ifError(adminLeaderboardError);
+assert.ok(adminLeaderboard.some(row => row.user_id === editorId && row.is_hidden === false),
+  "Owner leaderboard view did not include the contributor");
+
+const { data: publicLeaderboard, error: publicLeaderboardError } = await ownerClient.rpc("get_contributor_leaderboard");
+assert.ifError(publicLeaderboardError);
+assert.ok(publicLeaderboard.some(row => row.nickname === contributorNickname),
+  "Public leaderboard omitted a visible contributor");
+
+const { error: hideContributorError } = await ownerClient.rpc("set_contributor_leaderboard_hidden", {
+  p_user_id: editorId,
+  p_hidden: true
+});
+assert.ifError(hideContributorError);
+
+const { data: hiddenPublicLeaderboard, error: hiddenPublicLeaderboardError } = await ownerClient.rpc("get_contributor_leaderboard");
+assert.ifError(hiddenPublicLeaderboardError);
+assert.ok(!hiddenPublicLeaderboard.some(row => row.nickname === contributorNickname),
+  "Hidden contributor remained in public leaderboard");
+
+const { data: ownerHiddenLeaderboard, error: ownerHiddenLeaderboardError } = await ownerClient.rpc("get_contributor_leaderboard_admin");
+assert.ifError(ownerHiddenLeaderboardError);
+assert.ok(ownerHiddenLeaderboard.some(row => row.user_id === editorId && row.is_hidden === true),
+  "Owner leaderboard view did not show the hidden contributor");
+
+const { error: restoreContributorError } = await ownerClient.rpc("set_contributor_leaderboard_hidden", {
+  p_user_id: editorId,
+  p_hidden: false
+});
+assert.ifError(restoreContributorError);
+
+const { data: restoredLeaderboard, error: restoredLeaderboardError } = await ownerClient.rpc("get_contributor_leaderboard");
+assert.ifError(restoredLeaderboardError);
+assert.ok(restoredLeaderboard.some(row => row.nickname === contributorNickname),
+  "Restored contributor did not return to public leaderboard");
+
 function patchOperation({ operationId, field, base, value }) {
   return {
     operation_id: operationId,
