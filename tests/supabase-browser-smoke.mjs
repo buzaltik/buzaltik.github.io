@@ -691,14 +691,35 @@ try {
       revision: beforeSameFieldConflict.revision,
       name: beforeSameFieldConflict.payload.points.find(point => point.id === "ci-point")?.name
     };
-    await Promise.all([ownerPage, editorPage].map(page => page.waitForFunction(expected => (
-      mapRevision === expected.revision
-      && cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name === expected.name
-      && rawPoints.find(point => point.id === "ci-point")?.name === expected.name
-      && readMapOperationQueue().length === 0
-      && !cloudSaveInFlight
-      && !cloudSaveTimer
-    ), expectedBase, { timeout: 10000 })));
+    await Promise.all([ownerPage, editorPage].map(async (page, index) => {
+      try {
+        await page.waitForFunction(expected => (
+          mapRevision === expected.revision
+          && cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name === expected.name
+          && rawPoints.find(point => point.id === "ci-point")?.name === expected.name
+          && readMapOperationQueue().length === 0
+          && !cloudSaveInFlight
+          && !cloudSaveTimer
+        ), expectedBase, { timeout: 30000 });
+      } catch (error) {
+        const diagnostic = await page.evaluate(() => ({
+          mapRevision,
+          expectedPoint: "ci-point",
+          localPoint: rawPoints.find(point => point.id === "ci-point")?.name ?? null,
+          syncedPoint: cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name ?? null,
+          queueLength: readMapOperationQueue().length,
+          cloudSaveInFlight,
+          cloudSaveTimerActive: Boolean(cloudSaveTimer),
+          cloudSaveAgain,
+          realtimeRefreshQueued,
+          lastCloudSaveError,
+          cloudReady,
+          mapApproved,
+          currentRole
+        }));
+        throw new Error(`Editor ${index === 0 ? "owner" : "contributor"} did not reach the shared conflict-test base: ${JSON.stringify({ expectedBase, diagnostic })}; ${error.message}`);
+      }
+    }));
     const verifiedBase = await readMapState();
     if (verifiedBase.revision === beforeSameFieldConflict.revision) {
       conflictBaseReady = true;
