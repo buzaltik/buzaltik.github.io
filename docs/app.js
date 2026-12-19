@@ -538,6 +538,7 @@ let realtimeUserId = null;
 let pendingRegistrationCount = 0;
 let pendingProposalCount = 0;
 let activeProposalView = "";
+let activePointEditorSession = null;
 let proposalRenderGeneration = 0;
 let initialMapState = null;
 let initialMapBaselineAvailable = false;
@@ -2118,6 +2119,47 @@ function receiveRealtimeChangeLog(payload) {
   if ($changeJournalPanel?.classList.contains("journalDrawer--open")) renderChangeJournalPanel();
 }
 
+function updatePointEditorRemoteNotice() {
+  const notice = document.getElementById("pointEditorRemoteNotice");
+  const session = activePointEditorSession;
+  if (!notice || !session) return;
+
+  const latest = rawPoints.find(point => point.id === session.pointId);
+  if (!latest) {
+    notice.hidden = false;
+    notice.textContent = "Эту метку удалили из общей карты, пока окно было открыто. Закройте форму и обновите карту.";
+    return;
+  }
+
+  const fields = [
+    ["name", "название"],
+    ["desc", "описание"],
+    ["category", "категорию"],
+    ["descriptionImage", "картинку описания"],
+    ["markerIcon", "иконку"],
+    ["loot", "список ресурсов"],
+    ["x", "положение на карте"],
+    ["y", "положение на карте"]
+  ];
+  const valueOf = (point, field) => {
+    const value = point[field];
+    if (field === "loot") return JSON.stringify(Array.isArray(value) ? value : []);
+    if (field === "x" || field === "y") return Number(value || 0);
+    return String(value ?? "");
+  };
+  const changed = [...new Set(fields
+    .filter(([field]) => valueOf(latest, field) !== valueOf(session.initialPoint, field))
+    .map(([, label]) => label))];
+
+  if (!changed.length) {
+    notice.hidden = true;
+    notice.textContent = "";
+    return;
+  }
+  notice.hidden = false;
+  notice.textContent = "Общая версия этой метки обновилась, пока форма открыта (" + changed.join(", ") + "). Независимые поля сохранятся; конфликт в одинаковом поле потребует отдельного решения.";
+}
+
 async function receiveRealtimeMapState() {
   if (!mapApproved || !cloudReady) return;
   // Do not replay an in-flight batch over a newer Realtime snapshot. Wait for
@@ -2158,6 +2200,7 @@ async function receiveRealtimeMapState() {
   } else if (pending.length === 0) {
     // First synchronization has no known base: remote is authoritative.
     applyCloudMapPayload(payload);
+    updatePointEditorRemoteNotice();
     await hydrateCloudAssets(payload);
     persistCloudPayloadLocally();
     return;
@@ -2179,6 +2222,7 @@ async function receiveRealtimeMapState() {
   const finalLocalView = applyMapOperationsToPayload(rebased, duringRebase);
   applyCloudMapPayload(finalLocalView);
   persistCloudPayloadLocally();
+  updatePointEditorRemoteNotice();
   if (pending.length) scheduleCloudSave();
 }
 function persistCloudPayloadLocally() {
@@ -2254,8 +2298,17 @@ function syncRealtimeSubscriptions() {
       if (currentUser) void refreshCurrentUser(currentUser, false);
     })
     .subscribe(status => {
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      if (status === "SUBSCRIBED") {
+        // A successful join after a reconnect is not enough: reconcile the
+        // latest server snapshot so writes made during the disconnect are seen.
+        if (currentUser?.id === subscribedUserId && mapApproved && cloudReady) {
+          void receiveRealtimeMapState();
+        }
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
         console.warn("Realtime для журнала и доступа временно недоступен:", status);
+        if (currentUser?.id === subscribedUserId && mapApproved && cloudReady && !navigator.onLine) {
+          setSyncStatus("Нет подключения к сети. Локальные изменения сохранены.", true);
+        }
       }
     });
 }
@@ -3860,6 +3913,7 @@ function closeModal() {
   if (!$modal) return;
   proposalRenderGeneration++;
   activeProposalView = "";
+  activePointEditorSession = null;
   $modal.setAttribute("aria-hidden", "true");
   if ($modalBody) $modalBody.innerHTML = "";
 }
@@ -4193,7 +4247,7 @@ function openAuthModal(mode = "login") {
       return;
     }
     closeModal();
-    await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, true);
+    await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, false);
   });
   document.getElementById("authReset")?.addEventListener("click", async () => {
     const email = String(document.getElementById("authEmail")?.value || "").trim();
@@ -5551,6 +5605,7 @@ function openPointEditor(pointId) {
   const currentMarkerIcon = p.markerIcon || "";
 
   openModal("Точка", `
+    <div id="pointEditorRemoteNotice" class="editorConflictNotice" hidden role="status" aria-live="polite"></div>
     <div class="formRow">
       <label>Название</label>
       <input class="field" id="pName" value="${esc(p.name)}" placeholder="например: Улей" />
@@ -5609,6 +5664,8 @@ function openPointEditor(pointId) {
   });
 
   const initialPoint = JSON.parse(JSON.stringify(p));
+  activePointEditorSession = { pointId, initialPoint: JSON.parse(JSON.stringify(initialPoint)) };
+  updatePointEditorRemoteNotice();
   let selectedDescriptionImage = currentDescriptionImage;
   let selectedMarkerIcon = currentMarkerIcon;
   document.getElementById("pDescriptionImageFile")?.addEventListener("change", async (event) => {
@@ -5789,7 +5846,46 @@ $authGateBenefitsToggle?.addEventListener("click", () => {
   if ($authGateBenefits) $authGateBenefits.hidden = !expanded;
 });
 $undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
-window.addEventListener("focus", () => { void refreshGuestAccessSetting(); });
+function handleMapNetworkOffline() {
+  if (currentUser && mapApproved && editorAuthorized) {
+    setSyncStatus("Нет подключения к сети. Локальные изменения сохранены.", true);
+  }
+}
+
+async function handleMapNetworkOnline() {
+  if (!supabaseClient || !currentUser || !mapApproved || !cloudReady) return;
+  setSyncStatus("Связь восстановлена. Проверяю изменения…");
+  const oldChannel = realtimeChannel;
+  realtimeChannel = null;
+  realtimeUserId = null;
+  if (oldChannel) {
+    try { await supabaseClient.removeChannel(oldChannel); }
+    catch (error) { console.warn("Не удалось переподключить канал синхронизации:", error); }
+  }
+  if (!navigator.onLine || !currentUser || !mapApproved || !cloudReady) return;
+  syncRealtimeSubscriptions();
+  try {
+    await receiveRealtimeMapState();
+    if (readMapOperationQueue().length) {
+      setSyncStatus("Связь восстановлена. Отправляю накопленные изменения…");
+      scheduleCloudSave();
+    } else {
+      setSyncStatus("Синхронизация восстановлена");
+    }
+  } catch (error) {
+    console.warn("Не удалось восстановить синхронизацию карты:", error);
+    setSyncStatus("Связь есть, но синхронизация ещё не восстановлена. Повторите позже.", true);
+  }
+}
+
+window.addEventListener("offline", handleMapNetworkOffline);
+window.addEventListener("online", () => { void handleMapNetworkOnline(); });
+window.addEventListener("focus", () => {
+  void refreshGuestAccessSetting();
+  if (navigator.onLine && supabaseClient && currentUser && mapApproved && cloudReady && !realtimeChannel) {
+    void handleMapNetworkOnline();
+  }
+});
 window.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || event.shiftKey) return;
   const target = event.target;

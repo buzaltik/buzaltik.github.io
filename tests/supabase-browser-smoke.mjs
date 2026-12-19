@@ -124,7 +124,7 @@ async function waitFor(description, check, timeoutMs = 15000) {
   throw new Error(`Timed out waiting for ${description}${lastError ? `: ${lastError.message}` : ""}`);
 }
 
-async function signInAsEditor(page, userId, email, expectAdmin = false) {
+async function signInAsEditor(page, userId, email, expectOwner = false) {
   await page.goto("http://127.0.0.1:8000/", { waitUntil: "domcontentloaded" });
   await page.locator("#authGateLogin").waitFor({ state: "visible", timeout: 20000 });
   await page.waitForFunction(() => typeof openAuthModal === "function", null, { timeout: 20000 });
@@ -176,7 +176,7 @@ async function signInAsEditor(page, userId, email, expectAdmin = false) {
     throw new Error(`Atlas browser sign-in did not establish editor access: ${JSON.stringify(diagnostic)}; ${error.message}`);
   }
 
-  if (expectAdmin) {
+  if (expectOwner) {
     await page.locator("#adminToggle").click();
     try {
       await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
@@ -188,7 +188,6 @@ async function signInAsEditor(page, userId, email, expectAdmin = false) {
         currentRole: typeof currentRole !== "undefined" ? currentRole : null,
         adminToggleHidden: document.getElementById("adminToggle")?.hidden,
         adminToggleText: document.getElementById("adminToggle")?.textContent || "",
-        adminBarDisplay: document.getElementById("adminBar")?.style.display || "",
         authNotice: document.getElementById("authNotice")?.textContent || "",
         syncStatus: document.getElementById("syncStatus")?.textContent || ""
       }));
@@ -379,6 +378,9 @@ try {
   }, 20000);
   assert.equal(mergedState.payload.points[0].name, "Owner browser edit");
   assert.equal(mergedState.payload.points[0].desc, "Editor browser edit");
+  await ownerPage.waitForFunction(() => document.getElementById("globalSaveProgress")?.classList.contains("globalSaveProgress--success"));
+  assert.equal(await ownerPage.locator("#globalSaveProgress").evaluate(element => getComputedStyle(element).pointerEvents), "none",
+    "A completed success notification must not intercept clicks on editor controls");
 
   await Promise.all([
     ownerPage.waitForFunction(() => {
@@ -422,6 +424,8 @@ try {
   await ownerPage.locator("#pDesc").fill("First rapid description");
   await ownerPage.locator("#pSaveBtn").click();
   await ownerPage.waitForFunction(() => window.__firstMapSaveRpcStarted === true, null, { timeout: 10000 });
+  assert.equal(await ownerPage.locator("#globalSaveProgress").evaluate(element => getComputedStyle(element).pointerEvents), "none",
+    "An in-progress save notification must not block a second editor save");
 
   await ownerPage.evaluate(() => openPointEditor("ci-point-second"));
   await ownerPage.locator("#pDesc").fill("Second rapid description");
@@ -510,7 +514,12 @@ try {
   await contributorPage.locator(".lootEntrySuggestion").first().waitFor({ state: "visible", timeout: 5000 });
   assert.equal((await contributorPage.locator(".lootEntrySuggestion").allTextContents()).join(" ").trim(), "Browser saved ore",
     "The dropdown must contain saved resource names only, without category labels");
-  await contributorPage.locator(".lootEntrySuggestion").first().click();
+  // The suggestion list is intentionally rebuilt on input/blur. Dispatch
+  // the delegated click directly so this test checks selection behavior,
+  // rather than racing Playwright's pointer sequence against a detached node.
+  await contributorPage.locator(".lootEntrySuggestion").first().evaluate(element => {
+    element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
   await contributorPage.locator("#proposalLootInput").fill("Browser suggested ore");
   await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
@@ -554,9 +563,36 @@ try {
       : null;
   }, 20000);
   assert.ok(lootApprovedState.payload.points.find(item => item.id === "ci-point").loot.includes("Browser suggested ore"));
-  await contributorPage.waitForFunction(() =>
-    rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
-  null, { timeout: 15000 });
+  try {
+    await contributorPage.waitForFunction(() =>
+      rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
+    null, { timeout: 15000 });
+  } catch (error) {
+    const syncDiagnostic = await contributorPage.evaluate(async () => {
+      const { data, error: stateError } = await supabaseClient.from("map_state").select("payload,revision").eq("id", "main").single();
+      const localPoint = rawPoints.find(item => item.id === "ci-point");
+      const basePoint = cloudSyncedPayload?.points?.find(item => item.id === "ci-point");
+      const serverPoint = data?.payload?.points?.find(item => item.id === "ci-point");
+      return {
+        userId: currentUser?.id || null,
+        role: currentRole,
+        mapApproved,
+        editorAuthorized,
+        cloudReady,
+        realtimeUserId,
+        channelState: realtimeChannel?.state || null,
+        mapRevision,
+        serverRevision: data?.revision ?? null,
+        stateError: stateError?.message || null,
+        localLoot: localPoint?.loot || null,
+        baseLoot: basePoint?.loot || null,
+        serverLoot: serverPoint?.loot || null,
+        queueLength: readMapOperationQueue().length,
+        syncStatus: document.getElementById("syncStatus")?.textContent || ""
+      };
+    });
+    throw new Error(`Contributor missed the approved live map update: ${JSON.stringify(syncDiagnostic)}; ${error.message}`);
+  }
 
   // A registered user can suggest loot for the whole category, not just one point.
   await contributorPage.evaluate(() => openProposalForm("edit", { point: rawPoints.find(item => item.id === "ci-point") }));
@@ -630,22 +666,90 @@ try {
   });
 
 
-  // Also exercise a true same-field collision through the actual editor UI.
-  // One editor must retain its local operation and be offered an explicit
-  // resolution instead of silently overwriting the first accepted write.
-  const beforeSameFieldConflict = await readMapState();
-  await Promise.all([
-    ownerPage.evaluate(() => openPointEditor("ci-point")),
-    editorPage.evaluate(() => openPointEditor("ci-point"))
+  // Exercise a true same-field collision through the real browser app save
+  // pipeline, bypassing form-level draft merging. This isolates the operation
+  // queue and server-side base-value guard from pointer/form timing.
+  // Reconcile both tabs to one stable server revision before disabling Realtime.
+  // The collision test must freeze an identical acknowledged base; otherwise it
+  // may accidentally test an earlier missed notification instead of a true race.
+  let beforeSameFieldConflict = await readMapState();
+  let conflictBaseReady = false;
+  for (let attempt = 0; attempt < 3 && !conflictBaseReady; attempt++) {
+    await Promise.all([
+      ownerPage.evaluate(() => receiveRealtimeMapState()),
+      editorPage.evaluate(() => receiveRealtimeMapState())
+    ]);
+    const expectedBase = {
+      revision: beforeSameFieldConflict.revision,
+      name: beforeSameFieldConflict.payload.points.find(point => point.id === "ci-point")?.name
+    };
+    await Promise.all([ownerPage, editorPage].map(page => page.waitForFunction(expected => (
+      mapRevision === expected.revision
+      && cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name === expected.name
+      && rawPoints.find(point => point.id === "ci-point")?.name === expected.name
+      && readMapOperationQueue().length === 0
+      && !cloudSaveInFlight
+      && !cloudSaveTimer
+    ), expectedBase, { timeout: 10000 })));
+    const verifiedBase = await readMapState();
+    if (verifiedBase.revision === beforeSameFieldConflict.revision) {
+      conflictBaseReady = true;
+    } else {
+      beforeSameFieldConflict = verifiedBase;
+    }
+  }
+  assert.ok(conflictBaseReady, "Both editor tabs must settle on one stable server revision before creating a conflict");
+  const conflictBases = await Promise.all([
+    ownerPage.evaluate(async () => {
+      const snapshot = {
+        revision: mapRevision,
+        baseName: cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name,
+        localName: rawPoints.find(point => point.id === "ci-point")?.name
+      };
+      const channel = realtimeChannel;
+      realtimeChannel = null;
+      realtimeUserId = null;
+      if (channel) await supabaseClient.removeChannel(channel);
+      return snapshot;
+    }),
+    editorPage.evaluate(async () => {
+      const snapshot = {
+        revision: mapRevision,
+        baseName: cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name,
+        localName: rawPoints.find(point => point.id === "ci-point")?.name
+      };
+      const channel = realtimeChannel;
+      realtimeChannel = null;
+      realtimeUserId = null;
+      if (channel) await supabaseClient.removeChannel(channel);
+      return snapshot;
+    })
   ]);
-  await Promise.all([
-    ownerPage.locator("#pName").fill("Owner same-field edit"),
-    editorPage.locator("#pName").fill("Editor same-field edit")
+  assert.equal(conflictBases[0].revision, conflictBases[1].revision,
+    "Both editors must start from the same acknowledged map revision");
+  assert.equal(conflictBases[0].baseName, conflictBases[1].baseName,
+    "Both editors must start from the same server-side point value");
+  assert.equal(conflictBases[0].localName, conflictBases[0].baseName,
+    "Owner must have no unqueued local edits before the conflict test");
+  assert.equal(conflictBases[1].localName, conflictBases[1].baseName,
+    "Editor must have no unqueued local edits before the conflict test");
+
+  const saveResults = await Promise.all([
+    ownerPage.evaluate(async () => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      point.name = "Owner same-field edit";
+      persistCloudPayloadLocally();
+      return await saveCloudState();
+    }),
+    editorPage.evaluate(async () => {
+      const point = rawPoints.find(item => item.id === "ci-point");
+      point.name = "Editor same-field edit";
+      persistCloudPayloadLocally();
+      return await saveCloudState();
+    })
   ]);
-  await Promise.all([
-    ownerPage.locator("#pSaveBtn").click(),
-    editorPage.locator("#pSaveBtn").click()
-  ]);
+  assert.equal(saveResults.filter(Boolean).length, 1,
+    "Exactly one browser app save pipeline must receive a successful server acknowledgement");
 
   const afterSameFieldConflict = await waitFor("one accepted write and one rejected same-field write", async () => {
     const state = await readMapState();
@@ -704,6 +808,17 @@ try {
   }
   assert.equal(resolvedState.revision, afterSameFieldConflict.revision + 1,
     "Choosing to keep the local version must create one new accepted revision");
+
+  // Reconnect through the same recovery path used by the browser online event.
+  // It rejoins Realtime and explicitly reconciles each tab with the server snapshot.
+  await Promise.all([
+    ownerPage.waitForFunction(() => cloudSaveInFlight === false, null, { timeout: 10000 }),
+    editorPage.waitForFunction(() => cloudSaveInFlight === false, null, { timeout: 10000 })
+  ]);
+  await Promise.all([
+    ownerPage.evaluate(() => handleMapNetworkOnline()),
+    editorPage.evaluate(() => handleMapNetworkOnline())
+  ]);
   await waitFor("both browser tabs to show the explicitly chosen conflict resolution", async () => {
     const [conflictPoint, winningPoint] = await Promise.all([
       readBrowserPoint(conflictPage),
@@ -720,6 +835,27 @@ try {
   });
   assert.equal(await conflictPage.locator("#mapConflictResolveBtn").count(), 0,
     "The conflict action must disappear after the local queue is resolved");
+
+  // If a server update arrives while another editor has the point form open,
+  // show a live warning before that editor submits its draft.
+  await Promise.all([
+    editorPage.evaluate(() => openPointEditor("ci-point")),
+    ownerPage.evaluate(() => openPointEditor("ci-point"))
+  ]);
+  await ownerPage.locator("#pDesc").fill("Remote update while the other editor is typing");
+  await ownerPage.locator("#pSaveBtn").click();
+  await waitFor("the remote description edit to be committed", async () => {
+    const state = await readMapState();
+    return state.payload.points.find(point => point.id === "ci-point")?.desc === "Remote update while the other editor is typing"
+      ? state
+      : null;
+  });
+  const liveNotice = editorPage.locator("#pointEditorRemoteNotice");
+  await liveNotice.waitFor({ state: "visible", timeout: 10000 });
+  assert.match(await liveNotice.textContent(), /Общая версия этой метки обновилась/,
+    "An editor must be warned when the point changes while its form is open");
+  await editorPage.keyboard.press("Escape");
+  await ownerPage.waitForFunction(() => cloudSaveInFlight === false, null, { timeout: 10000 });
 
   const beforeUiOnlyChange = await readMapState();
   await ownerPage.locator('[data-folder-collapse="folder-ci"]').click();
