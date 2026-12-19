@@ -677,7 +677,7 @@ try {
   // Proposal review leaves the admin modal open. Close both modal layers
   // before exercising the map-level conflict resolver underneath them.
   await Promise.all([ownerPage, editorPage, contributorPage].map(async page => {
-    await page.keyboard.press("Escape");
+    await page.evaluate(() => closeModal());
     await page.waitForFunction(() => {
       const modal = document.getElementById("adminModal");
       return !modal || modal.getAttribute("aria-hidden") === "true";
