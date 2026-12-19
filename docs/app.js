@@ -4753,11 +4753,16 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
   });
 }
 
+function proposalMapPixelY(y) {
+  // Leaflet CRS.Simple Y increases upward; raster image rows increase downward.
+  return IMG_H - Number(y);
+}
+
 function addProposalPreviewMarker(stage, point, center, scale, label, grayscale = false) {
   const marker = document.createElement("span");
   marker.className = `proposalMapPreview__marker${grayscale ? " proposalMapPreview__marker--old" : " proposalMapPreview__marker--new"}`;
   marker.style.left = `${center.x + (Number(point.x) - center.worldX) * scale}px`;
-  marker.style.top = `${center.y + (Number(point.y) - center.worldY) * scale}px`;
+  marker.style.top = `${center.y + (center.worldY - Number(point.y)) * scale}px`;
   marker.title = label;
 
   const iconPath = point.markerIcon || categoryMeta?.[point.category]?.icon || "";
@@ -4783,7 +4788,7 @@ function addProposalOverviewMarker(stage, point, label, grayscale = false) {
   const marker = document.createElement("span");
   marker.className = `proposalMapPreview__overviewMarker${grayscale ? " proposalMapPreview__overviewMarker--old" : " proposalMapPreview__overviewMarker--new"}`;
   const x = Math.max(0, Math.min(100, Number(point.x) / IMG_W * 100));
-  const y = Math.max(0, Math.min(100, Number(point.y) / IMG_H * 100));
+  const y = Math.max(0, Math.min(100, proposalMapPixelY(point.y) / IMG_H * 100));
   marker.style.left = `${x}%`;
   marker.style.top = `${y}%`;
   marker.title = `${label}: X=${Number(point.x).toFixed(1)} Y=${Number(point.y).toFixed(1)}`;
@@ -4798,9 +4803,9 @@ function addProposalOverviewConnector(stage, before, after) {
   svg.setAttribute("preserveAspectRatio", "none");
   const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
   line.setAttribute("x1", String(Number(before.x) / IMG_W * 100));
-  line.setAttribute("y1", String(Number(before.y) / IMG_H * 100));
+  line.setAttribute("y1", String(proposalMapPixelY(before.y) / IMG_H * 100));
   line.setAttribute("x2", String(Number(after.x) / IMG_W * 100));
-  line.setAttribute("y2", String(Number(after.y) / IMG_H * 100));
+  line.setAttribute("y2", String(proposalMapPixelY(after.y) / IMG_H * 100));
   svg.appendChild(line);
   stage.appendChild(svg);
 }
@@ -4855,7 +4860,8 @@ function mountProposalMapPreview(container, proposal, point) {
   ));
   stage.style.backgroundImage = `url("${String(imageUrl).replaceAll('"', "%22")}")`;
   stage.style.backgroundSize = `${IMG_W * scale}px ${IMG_H * scale}px`;
-  stage.style.backgroundPosition = `${width / 2 - worldX * scale}px ${height / 2 - worldY * scale}px`;
+  const worldPixelY = proposalMapPixelY(worldY);
+  stage.style.backgroundPosition = `${width / 2 - worldX * scale}px ${height / 2 - worldPixelY * scale}px`;
 
   const center = { x: width / 2, y: height / 2, worldX, worldY };
   if (before && (deltaX > 0.5 || deltaY > 0.5)) {
@@ -4865,9 +4871,9 @@ function mountProposalMapPreview(container, proposal, point) {
     connector.setAttribute("preserveAspectRatio", "none");
     const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
     line.setAttribute("x1", String(center.x + (before.x - worldX) * scale));
-    line.setAttribute("y1", String(center.y + (before.y - worldY) * scale));
+    line.setAttribute("y1", String(center.y + (worldY - before.y) * scale));
     line.setAttribute("x2", String(center.x + (after.x - worldX) * scale));
-    line.setAttribute("y2", String(center.y + (after.y - worldY) * scale));
+    line.setAttribute("y2", String(center.y + (worldY - after.y) * scale));
     connector.appendChild(line);
     stage.appendChild(connector);
   }
