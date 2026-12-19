@@ -102,6 +102,32 @@ map.fitBounds(bounds);
 
 const DEFAULT_ZONE_CATEGORY = { id: "resource-zones", name: "Зоны сбора", color: "#d69a36" };
 let zoneCategories = [{ ...DEFAULT_ZONE_CATEGORY }];
+let zoneGroups = [];
+let zoneGroupTransform = null;
+let zoneDraftGroupId = "";
+
+function getZoneGroup(zone) {
+  return zone?.groupId ? zoneGroups.find(group => group.id === zone.groupId) || null : null;
+}
+function getZoneCategoryId(zone) {
+  const group = getZoneGroup(zone); return group ? group.categoryId : (zone?.categoryId || "");
+}
+function getZoneColor(zone) {
+  return getZoneGroup(zone)?.color || zone?.color || DEFAULT_ZONE_CATEGORY.color;
+}
+function getZoneIconPath(zone) {
+  const group = getZoneGroup(zone);
+  if (group?.iconMode === "none") return "";
+  const path = categoryMeta?.[getZoneCategoryId(zone)]?.icon || "";
+  return assetCache.get(path) || (path.startsWith("custom-icon:") ? "" : path);
+}
+function buildZoneGroupSelect(id, selectedId = "") {
+  return `<select class="field" id="${esc(id)}"><option value="">Без папки</option>${zoneGroups.map(group => `<option value="${esc(group.id)}" ${group.id === selectedId ? "selected" : ""}>${esc(group.name)}</option>`).join("")}</select>`;
+}
+function parseZoneResources(value) {
+  return [...new Set(String(value || "").split(/[\n;,]+/).map(item => item.trim().replace(/\s+/g, " ").slice(0, 80)).filter(Boolean))].slice(0, 50);
+}
+
 let mapZones = [];
 let zoneDrawMode = false;
 let zoneDraftPoints = [];
@@ -142,11 +168,20 @@ function buildMapZoneCategorySelect(id, selectedId = "", allowUnassigned = false
 }
 
 function normalizeZoneData(payload) {
-  const categories = Array.isArray(payload?.categories)
-    ? payload.categories.filter(item => item && typeof item.id === "string" && typeof item.name === "string" && /^#[0-9a-f]{6}$/i.test(item.color || ""))
-    : [];
-  zoneCategories = categories.length ? categories : [{ ...DEFAULT_ZONE_CATEGORY }];
   const validMapCategoryIds = new Set(getMapZoneCategoryOptions().map(category => category.id));
+  zoneGroups = (Array.isArray(payload?.groups) ? payload.groups : []).filter(group =>
+    group && typeof group.id === "string" && typeof group.name === "string"
+  ).map(group => ({
+    id: group.id,
+    name: String(group.name).slice(0, 100),
+    categoryId: validMapCategoryIds.has(group.categoryId) ? group.categoryId : "",
+    color: /^#[0-9a-f]{6}$/i.test(group.color || "") ? group.color : DEFAULT_ZONE_CATEGORY.color,
+    iconMode: group.iconMode === "none" ? "none" : "category",
+    description: String(group.description || "").slice(0, 1000),
+    resources: parseZoneResources(Array.isArray(group.resources) ? group.resources.join("\n") : ""),
+    editorNotes: String(group.editorNotes || "").slice(0, 2000)
+  }));
+  const validGroupIds = new Set(zoneGroups.map(group => group.id));
   mapZones = (Array.isArray(payload?.zones) ? payload.zones : []).filter(zone =>
     zone && typeof zone.id === "string" && typeof zone.name === "string" &&
     Array.isArray(zone.points) && zone.points.length >= 3 &&
@@ -155,12 +190,13 @@ function normalizeZoneData(payload) {
     id: zone.id,
     name: String(zone.name).slice(0, 100),
     description: String(zone.description || "").slice(0, 1000),
-    // Legacy "Зоны сбора" ids are left unassigned until the owner chooses a map category.
-    categoryId: validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "",
+    groupId: validGroupIds.has(zone.groupId) ? zone.groupId : "",
+    categoryId: validMapCategoryIds.has(zone.categoryId) ? zoe.categoryId : "",
     color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : DEFAULT_ZONE_CATEGORY.color,
     points: zone.points.map(point => ({ x: Number(point.x), y: Number(point.y) }))
-  }));
+  });
 }
+
 async function loadMapZones() {
   if (!supabaseClient) return;
   const { data, error } = await supabaseClient.from("map_zones").select("payload").eq("id", "main").maybeSingle();
@@ -174,7 +210,7 @@ async function loadMapZones() {
 
 async function saveMapZones() {
   if (!supabaseClient || !isZoneOwner() || !isAdmin) throw new Error("Редактировать зоны может только владелец карты в режиме редактора.");
-  const payload = { categories: zoneCategories, zones: mapZones };
+  const payload = { categories: zoneCategories, groups: zoneGroups, zones: mapZones };
   const { error } = await supabaseClient.from("map_zones").upsert({
     id: "main", payload, updated_at: new Date().toISOString(), updated_by: currentUser.id
   }, { onConflict: "id" });
@@ -182,40 +218,43 @@ async function saveMapZones() {
 }
 
 function syncMapZoneCategoryVisibility() {
-  const validMapCategoryIds = new Set(getMapZoneCategoryOptions().map(category => category.id));
   for (const zone of mapZones) {
     const polygon = zonePolygonLayers.get(zone.id);
     if (!polygon) continue;
-    const categoryId = validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "";
+    const categoryId = getZoneCategoryId(zone);
     const shouldBeVisible = !categoryId || enabledCategories.has(categoryId);
     const isVisible = zoneLayer.hasLayer(polygon);
     if (shouldBeVisible && !isVisible) zoneLayer.addLayer(polygon);
     else if (!shouldBeVisible && isVisible) zoneLayer.removeLayer(polygon);
   }
 }
-
 function renderMapZones() {
   zoneLayer.clearLayers();
   zonePolygonLayers.clear();
-  const categories = new Map(getMapZoneCategoryOptions().map(category => [category.id, category]));
   for (const zone of mapZones) {
-    const category = categories.get(zone.categoryId);
-    const categoryName = category?.name || getMapZoneCategoryName(zone.categoryId);
-    const color = zone.color || (zone.categoryId ? hashColor(zone.categoryId) : DEFAULT_ZONE_CATEGORY.color);
-    const polygon = L.polygon(zone.points.map(point => [point.y, point.x]), {
-      color,
-      weight: 2.5,
-      opacity: 0.95,
-      fillColor: color,
-      fillOpacity: 0.2,
-      interactive: true
+    const group = getZoneGroup(zone);
+    const categoryId = getZoneCategoryId(zone);
+    const categoryName = getMapZoneCategoryName(categoryId);
+    const color = getZoneColor(zone);
+    const polygon = L.polygon(zone.points.map(point => [pint.y, point.x]), {
+      color, weight: 2.5, opacity: 0.95, fillColor: color, fillOpacity: 0.2, interactive: true
     });
-    const description = zone.description ? '<div class="zonePopup__description">' + esc(zone.description).replace(/\\n/g, "<br>") + '</div>' : "";
-    polygon.bindPopup('<div class="zonePopup"><div class="zonePopup__category">' + esc(categoryName) + '</div><strong>' + esc(zone.name) + '</strong>' + description + '</div>');
+    const iconPath = getZoneIconPath(zone);
+    const iconHtml = iconPath ? `<img class="zonePopup__icon" src="${esc(iconPath)}" alt="">` : "";
+    const resources = group?.resources || [];
+    const resourcesHtml = resources.length
+      ? `<div class="zonePopup__resources"><span>Добывается:</span>${resources.map(item => `<em>${esc(item)}</em>`).join("")}</div>` : "";
+    const groupDescription = group?.description
+      ? `<div class="zonePopup__description">${esc(group.description).replace(/\r?\n/g, "<br>")}</div>` : "";
+    const zoneDescription = zone.description
+      ? `<div class="zonePopup__description">${esc(zone.description).replace(/\r?\n/g, "<br>")}</div>` : "";
+    const groupLabel = group ? `<div class="zonePopup__group">${esc(group.name)}</div>` : "";
+    polygon.bindPopup(`<div class="zonePopup">${iconHtml}<div class="zonePopup__category">${esc(categoryName)}</div>${groupLabel}<strong>${esc(zone.name)}</strong>${resourcesHtml}${groupDescription}${zoneDescription}</div>`);
     zonePolygonLayers.set(zone.id, polygon);
   }
   syncMapZoneCategoryVisibility();
 }
+
 function redrawZoneDraft() {
   zoneDraftLayer.clearLayers();
   if (zoneDraftPoints.length >= 2) {
