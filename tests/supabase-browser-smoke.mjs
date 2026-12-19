@@ -551,6 +551,7 @@ try {
   assert.ok(!(await readMapState()).payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
     "A correction proposal must not modify the public map before owner approval");
 
+  const revisionBeforeProposalApproval = (await readMapState()).revision;
   await ownerPage.evaluate(() => renderProposalModal("inbox"));
   const approveEdit = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${editProposal.id}"]`);
   await approveEdit.waitFor({ state: "visible", timeout: 10000 });
@@ -563,6 +564,13 @@ try {
       : null;
   }, 20000);
   assert.ok(lootApprovedState.payload.points.find(item => item.id === "ci-point").loot.includes("Browser suggested ore"));
+  assert.ok(lootApprovedState.revision > revisionBeforeProposalApproval,
+    "Approving a point proposal must increment map_state.revision so stale editor saves cannot overwrite it");
+  const { data: leaderboardRows, error: leaderboardError } = await admin.rpc("get_contributor_leaderboard");
+  assert.ifError(leaderboardError);
+  const contributorRanking = leaderboardRows.find(row => row.nickname === contributorNickname);
+  assert.ok(contributorRanking, "An author with an accepted edit proposal must appear in the contributor leaderboard");
+  assert.ok(Number(contributorRanking.accepted_count) >= 1, "The accepted proposal must count toward the author's score");
   try {
     await contributorPage.waitForFunction(() =>
       rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
@@ -666,6 +674,16 @@ try {
   });
 
 
+  // Proposal review leaves the admin modal open. Close both modal layers
+  // before exercising the map-level conflict resolver underneath them.
+  await Promise.all([ownerPage, editorPage, contributorPage].map(async page => {
+    await page.evaluate(() => closeModal());
+    await page.waitForFunction(() => {
+      const modal = document.getElementById("adminModal");
+      return !modal || modal.getAttribute("aria-hidden") === "true";
+    }, null, { timeout: 10000 });
+  }));
+
   // Exercise a true same-field collision through the real browser app save
   // pipeline, bypassing form-level draft merging. This isolates the operation
   // queue and server-side base-value guard from pointer/form timing.
@@ -674,31 +692,60 @@ try {
   // may accidentally test an earlier missed notification instead of a true race.
   let beforeSameFieldConflict = await readMapState();
   let conflictBaseReady = false;
-  for (let attempt = 0; attempt < 3 && !conflictBaseReady; attempt++) {
+  let conflictBaseDiagnostic = null;
+  for (let attempt = 0; attempt < 5 && !conflictBaseReady; attempt++) {
     await Promise.all([
       ownerPage.evaluate(() => receiveRealtimeMapState()),
       editorPage.evaluate(() => receiveRealtimeMapState())
     ]);
-    const expectedBase = {
-      revision: beforeSameFieldConflict.revision,
-      name: beforeSameFieldConflict.payload.points.find(point => point.id === "ci-point")?.name
-    };
-    await Promise.all([ownerPage, editorPage].map(page => page.waitForFunction(expected => (
-      mapRevision === expected.revision
-      && cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name === expected.name
-      && rawPoints.find(point => point.id === "ci-point")?.name === expected.name
-      && readMapOperationQueue().length === 0
+    // First let each tab finish any legitimate save already queued before
+    // choosing the baseline. A save may advance the database revision while
+    // the tabs are reconciling; that is progress, not a synchronization error.
+    await Promise.all([ownerPage, editorPage].map(page => page.waitForFunction(() => (
+      readMapOperationQueue().length === 0
       && !cloudSaveInFlight
       && !cloudSaveTimer
-    ), expectedBase, { timeout: 10000 })));
+    ), null, { timeout: 30000 })));
+    const latestBase = await readMapState();
+    const expectedBase = {
+      revision: latestBase.revision,
+      name: latestBase.payload.points.find(point => point.id === "ci-point")?.name
+    };
+    const tabStates = await Promise.all([ownerPage, editorPage].map(async page => {
+      try {
+        await page.waitForFunction(expected => (
+          mapRevision === expected.revision
+          && cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name === expected.name
+          && rawPoints.find(point => point.id === "ci-point")?.name === expected.name
+          && readMapOperationQueue().length === 0
+          && !cloudSaveInFlight
+          && !cloudSaveTimer
+        ), expectedBase, { timeout: 15000 });
+        return { ready: true };
+      } catch {
+        return await page.evaluate(() => ({
+          ready: false,
+          mapRevision,
+          localPoint: rawPoints.find(point => point.id === "ci-point")?.name ?? null,
+          syncedPoint: cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name ?? null,
+          queueLength: readMapOperationQueue().length,
+          cloudSaveInFlight,
+          cloudSaveTimerActive: Boolean(cloudSaveTimer),
+          lastCloudSaveError
+        }));
+      }
+    }));
     const verifiedBase = await readMapState();
-    if (verifiedBase.revision === beforeSameFieldConflict.revision) {
+    conflictBaseDiagnostic = { expectedBase, tabStates, actualRevision: verifiedBase.revision };
+    if (verifiedBase.revision === expectedBase.revision && tabStates.every(item => item.ready)) {
+      beforeSameFieldConflict = verifiedBase;
       conflictBaseReady = true;
     } else {
       beforeSameFieldConflict = verifiedBase;
     }
   }
-  assert.ok(conflictBaseReady, "Both editor tabs must settle on one stable server revision before creating a conflict");
+  assert.ok(conflictBaseReady,
+    `Both editor tabs must settle on one stable server revision before creating a conflict: ${JSON.stringify(conflictBaseDiagnostic)}`);
   const conflictBases = await Promise.all([
     ownerPage.evaluate(async () => {
       const snapshot = {
@@ -855,11 +902,21 @@ try {
   assert.match(await liveNotice.textContent(), /Общая версия этой метки обновилась/,
     "An editor must be warned when the point changes while its form is open");
   await editorPage.keyboard.press("Escape");
-  await ownerPage.waitForFunction(() => cloudSaveInFlight === false, null, { timeout: 10000 });
+  await ownerPage.waitForFunction(() =>
+    cloudSaveInFlight === false && cloudSaveTimer === null && readMapOperationQueue().length === 0,
+  null, { timeout: 10000 });
+  // Let any already-scheduled debounced save settle before taking the baseline.
+  await new Promise(resolve => setTimeout(resolve, 500));
+  await ownerPage.waitForFunction(() =>
+    cloudSaveInFlight === false && cloudSaveTimer === null && readMapOperationQueue().length === 0,
+  null, { timeout: 10000 });
 
   const beforeUiOnlyChange = await readMapState();
   await ownerPage.locator('[data-folder-collapse="folder-ci"]').click();
   await new Promise(resolve => setTimeout(resolve, 1200));
+  await ownerPage.waitForFunction(() =>
+    cloudSaveInFlight === false && cloudSaveTimer === null && readMapOperationQueue().length === 0,
+  null, { timeout: 10000 });
   const afterUiOnlyChange = await readMapState();
   assert.equal(afterUiOnlyChange.revision, beforeUiOnlyChange.revision,
     "Collapsing a category folder must not create a cloud map save");
