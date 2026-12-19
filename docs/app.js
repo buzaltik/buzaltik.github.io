@@ -265,17 +265,8 @@ function redrawZoneDraft() {
   }
 }
 
-function stopZoneDrawing() {
-  if (zoneEditingId && zoneEditingOriginal) {
-    const zone = mapZones.find(item => item.id === zoneEditingId);
-    if (zone) zone.points = zoneEditingOriginal;
-  }
-  zoneEditingId = null;
-  zoneEditingOriginal = null;
-  zoneEditHandlesLayer.clearLayers();
-  zoneDrawMode = false;
-  zoneDraftPoints = [];
-  zoneDraftLayer.clearLayers();
+
+function resetZoneEditToolbar() {
   if ($zoneDrawToolbar) {
     $zoneDrawToolbar.hidden = true;
     const label = $zoneDrawToolbar.querySelector("span");
@@ -283,6 +274,28 @@ function stopZoneDrawing() {
     if ($finishZoneDrawBtn) $finishZoneDrawBtn.textContent = "Завершить";
   }
   map.getContainer().style.cursor = "";
+}
+
+function stopZoneDrawing() {
+  if (zoneEditingId && zoneEditingOriginal) {
+    const zone = mapZones.find(item => item.id === zoneEditingId);
+    if (zone) zone.points = zoneEditingOriginal.map(point => ({ ...point }));
+  }
+  if (zoneGroupTransform) {
+    zoneGroupTransform.originals.forEach(original => {
+      const zone = mapZones.find(item => item.id === original.id);
+      if (zone) zone.points = original.points.map(point => ({ ...point }));
+    });
+  }
+  zoneEditingId = null;
+  zoneEditingOriginal = null;
+  zoneGroupTransform = null;
+  zoneEditHandlesLayer.clearLayers();
+  zoneDrawMode = false;
+  zoneDraftGroupId = "";
+  zoneDraftPoints = [];
+  zoneDraftLayer.clearLayers();
+  resetZoneEditToolbar();
   renderMapZones();
 }
 
@@ -314,17 +327,109 @@ function startZoneGeometryEdit(zoneId) {
   map.getContainer().style.cursor = "grab";
 }
 
-function startZoneDrawing() {
+function startZoneGroupTransform(groupId, mode) {
+  if (!isZoneOwner() || !isAdmin) return;
+  const group = zoneGroups.find(item => item.id === groupId);
+  const zones = mapZones.filter(zone => zone.groupId === groupId);
+  if (!group || !zones.length) { alert("В папке пока нет участков."); return; }
+  closeModal();
+  const points = zones.flatMap(zone => zone.points);
+  const center = {
+    x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
+    y: points.reduce((sum, point) => sum + point.y, 0) / points.length
+  };
+  const maxX = Math.max(...points.map(point => point.x));
+  const maxY = Math.max(...points.map(point => point.y));
+  const anchor = mode === "scale" ? { x: maxX, y: maxY } : { ...center };
+  zoneGroupTransform = {
+    groupId, mode, center, anchor,
+    initialDistance: Math.max(0.01, Math.hypot(anchor.x - center.x, anchor.y - center.y)),
+    originals: zones.map(zone => ({ id: zone.id, points: zone.points.map(point => ({ ...point })) }))
+  };
+  if ($zoneDrawToolbar) {
+    $zoneDrawToolbar.hidden = false;
+    const label = $zoneDrawToolbar.querySelector("span");
+    if (label) label.textContent = mode === "move"
+      ? "Перетащите ручку, чтобы переместить все участки «" + group.name + "»"
+      : "Перетащите ручку, чтобы изменить размер «" + group.name + "»";
+    if ($finishZoneDrawBtn) $finishZoneDrawBtn.textContent = "Сохранить группу";
+  }
+  zoneEditHandlesLayer.clearLayers();
+  const handle = L.marker([anchor.y, anchor.x], {
+    draggable: true,
+    icon: L.divIcon({
+      className: "zoneGroupTransformHandle",
+      html: "<span>" + (mode === "move" ? "✥" : "↗") + "</span>",
+      iconSize: [34, 34],
+      iconAnchor: [17, 17]
+    })
+  }).addTo(zoneEditHandlesLayer);
+  handle.on("drag", event => {
+    const current = event.target.getLatLng();
+    const transform = zoneGroupTransform;
+    if (!transform) return;
+    const dx = current.lng - transform.anchor.x;
+    const dy = current.lat - transform.anchor.y;
+    const distance = Math.hypot(current.lng - transform.center.x, current.lat - transform.center.y);
+    const scale = transform.mode === "scale"
+      ? Math.max(0.1, Math.min(6, distance / transform.initialDistance))
+      : 1;
+    transform.originals.forEach(original => {
+      const zone = mapZones.find(item => item.id === original.id);
+      if (!zone) return;
+      zone.points = original.points.map(point => transform.mode === "move"
+        ? { x: Number((point.x + dx).toFixed(2)), y: Number((point.y + dy).toFixed(2)) }
+        : {
+            x: Number((transform.center.x + (point.x - transform.center.x) * scale).toFixed(2)),
+            y: Number((transform.center.y + (point.y - transform.center.y) * scale).toFixed(2))
+          });
+    });
+    renderMapZones();
+  });
+  map.getContainer().style.cursor = mode === "move" ? "move" : "nwse-resize";
+}
+
+function startZoneDrawing(groupId = "") {
   if (!isZoneOwner() || !isAdmin) return;
   closeModal();
   zoneDrawMode = true;
+  zoneDraftGroupId = zoneGroups.some(group => group.id === groupId) ? groupId : "";
   zoneDraftPoints = [];
   zoneDraftLayer.clearLayers();
-  if ($zoneDrawToolbar) $zoneDrawToolbar.hidden = false;
+  if ($zoneDrawToolbar) {
+    $zoneDrawToolbar.hidden = false;
+    const label = $zoneDrawToolbar.querySelector("span");
+    if (label) label.textContent = "Отмечайте вершины границы новой зоны";
+    if ($finishZoneDrawBtn) $finishZoneDrawBtn.textContent = "Завершить";
+  }
   map.getContainer().style.cursor = "crosshair";
 }
 
 function finishZoneDrawing() {
+  if (zoneGroupTransform) {
+    const transform = zoneGroupTransform;
+    void (async () => {
+      try {
+        await saveMapZones();
+        zoneGroupTransform = null;
+        zoneEditHandlesLayer.clearLayers();
+        resetZoneEditToolbar();
+        renderMapZones();
+        openZonesManager();
+      } catch (error) {
+        transform.originals.forEach(original => {
+          const zone = mapZones.find(item => item.id === original.id);
+          if (zone) zone.points = original.points.map(point => ({ ...point }));
+        });
+        zoneGroupTransform = null;
+        zoneEditHandlesLayer.clearLayers();
+        resetZoneEditToolbar();
+        renderMapZones();
+        alert("Не удалось сохранить изменение группы: " + error.message);
+      }
+    })();
+    return;
+  }
   if (zoneEditingId) {
     void (async () => {
       try {
@@ -332,52 +437,51 @@ function finishZoneDrawing() {
         zoneEditingId = null;
         zoneEditingOriginal = null;
         zoneEditHandlesLayer.clearLayers();
-        if ($zoneDrawToolbar) $zoneDrawToolbar.hidden = true;
-        map.getContainer().style.cursor = "";
+        resetZoneEditToolbar();
         renderMapZones();
         openZonesManager();
-      } catch (error) {
-        alert("Не удалось сохранить контур: " + error.message);
-      }
+      } catch (error) { alert("Не удалось сохранить контур: " + error.message); }
     })();
     return;
   }
-  if (!zoneDrawMode || zoneDraftPoints.length < 3) {
-    alert("Для создания зоны поставьте минимум три точки.");
-    return;
-  }
+  if (!zoneDrawMode || zoneDraftPoints.length < 3) { alert("Для создания зоны поставьте минимум три точки."); return; }
   const points = zoneDraftPoints.map(point => ({ ...point }));
+  const draftGroupId = zoneDraftGroupId;
   stopZoneDrawing();
-  openModal("Новая зона", `
-    <div class="formRow"><label for="zoneName">Название зоны</label><input class="field" id="zoneName" maxlength="100" placeholder="Например, Карьер у старого завода" /></div>
-    <div class="formRow"><label for="zoneDescription">Описание</label><textarea class="field" id="zoneDescription" rows="3" placeholder="Что здесь можно собрать…"></textarea></div>
-    <div class="formRow"><label for="zoneMapCategory">Категория карты</label>${buildMapZoneCategorySelect("zoneMapCategory")}<div class="muted">Зона будет показываться и скрываться вместе с выбранной категорией в боковой панели.</div></div>
-    <div class="formRow"><label for="zoneColor">Цвет области</label><input id="zoneColor" type="color" value="${DEFAULT_ZONE_CATEGORY.color}" /></div>
-    <div class="modalActions"><button class="btn" id="zoneSaveBtn" type="button">Сохранить зону</button><button class="btn btn--ghost" id="zoneCancelSaveBtn" type="button">Отмена</button></div>
-  `);
+  const group = zoneGroups.find(item => item.id === draftGroupId) || null;
+  const html = '<div class="formRow"><label for="zoneName">Название участка</label><input class="field" id="zoneName" maxlength="100" placeholder="Например, Северный участок"></div>' +
+    '<div class="formRow"><label for="zoneDescription">Описание участка</label><textarea class="field" id="zoneDescription" rows="3" placeholder="Особенности именно этого участка…"></textarea></div>' +
+    '<div class="formRow"><label for="zoneMapGroup">Папка зон</label>' + buildZoneGroupSelect("zoneMapGroup", draftGroupId) + '</div>' +
+    '<div class="formRow"><label for="zoneMapCategory">Категория карты</label>' + buildMapZoneCategorySelect("zoneMapCategory", group?.categoryId || "", true) + '</div>' +
+    '<div class="formRow"><label for="zoneColor">Цвет области</label><input id="zoneColor" type="color" value="' + esc(group?.color || DEFAULT_ZONE_CATEGORY.color) + '"></div>' +
+    '<div class="modalActions"><button class="btn" id="zoneSaveBtn" type="button">Сохранить зону</button><button class="btn btn--ghost" id="zoneCancelSaveBtn" type="button">Отмена</button></div>';
+  openModal("Новая зона", html);
+  const gs = document.getElementById("zoneMapGroup"), cs = document.getElementById("zoneMapCategory"), ci = document.getElementById("zoneColor");
+  const sync = () => {
+    const selected = zoneGroups.find(item => item.id === gs?.value);
+    cs.disabled = !!selected; ci.disabled = !!selected;
+    if (selected) { cs.value = selected.categoryId || ""; ci.value = selected.color; }
+  };
+  gs?.addEventListener("change", sync); sync();
   document.getElementById("zoneCancelSaveBtn")?.addEventListener("click", closeModal);
   document.getElementById("zoneSaveBtn")?.addEventListener("click", async () => {
     const name = document.getElementById("zoneName")?.value.trim();
-    const categoryId = document.getElementById("zoneMapCategory")?.value || "";
+    const selected = zoneGroups.find(item => item.id === gs?.value) || null;
+    const categoryId = selected?.categoryId || cs?.value || "";
     if (!name) { alert("Укажите название зоны."); return; }
-    if (!getMapZoneCategoryOptions().some(category => category.id === categoryId)) {
-      alert("Выберите категорию карты для новой зоны.");
-      return;
+    if (!selected && !getMapZoneCategoryOptions().some(category => category.id === categoryId)) {
+      alert("Выберите категорию карты или папку."); return;
     }
     const zone = {
-      id: crypto.randomUUID(),
-      name,
+      id: crypto.randomUUID(), name,
       description: document.getElementById("zoneDescription")?.value.trim() || "",
-      categoryId,
-      color: document.getElementById("zoneColor")?.value || hashColor(categoryId),
+      groupId: selected?.id || "", categoryId,
+      color: selected?.color || ci?.value || hashColor(categoryId),
       points
     };
     mapZones.push(zone);
-    try {
-      await saveMapZones();
-      renderMapZones();
-      closeModal();
-    } catch (error) {
+    try { await saveMapZones(); renderMapZones(); closeModal(); }
+    catch (error) {
       mapZones = mapZones.filter(item => item.id !== zone.id);
       alert("Не удалось сохранить зону: " + error.message);
     }
@@ -6077,7 +6181,7 @@ function createPointAt(x, y, category = "building", markerType = null) {
 
 function setAdmin(on) {
   if (on && !editorAuthorized) return;
-  if (!on && (zoneDrawMode || zoneEditingId)) stopZoneDrawing();
+  if (!on && (zoneDrawMode || zoneEditingId || zoneGroupTransform)) stopZoneDrawing();
   isAdmin = !!on;
   updateAccountUI();
   saveLocalState({ syncCloud: false });
