@@ -450,6 +450,7 @@ try {
   assert.match(groupedAppearance.popup, /Медь/);
   assert.match(groupedAppearance.popup, /Browser scanner group/);
 
+  await ownerPage.evaluate(() => closeModal());
   await ownerPage.locator('input[type="checkbox"][data-cat="medical"]').uncheck();
   await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 0, null, { timeout: 10000 });
   await ownerPage.locator('input[type="checkbox"][data-cat="medical"]').check();
