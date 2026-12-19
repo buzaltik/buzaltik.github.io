@@ -126,7 +126,7 @@ button{color:inherit}
 .adminBar{display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:8px}
 .adminBar .btn{min-width:0;padding:7px 8px}
 .folderHelp{margin-top:7px;padding:7px 9px;border-left:2px solid #a94326;border-radius:0 7px 7px 0;background:rgba(240,75,36,.08);color:#bca49a;font-size:9px;line-height:1.45}
-.presetPanel{display:grid;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line-soft);background:linear-gradient(145deg,rgba(73,48,39,.22),rgba(17,14,24,.12))}
+.presetPanel{display:grid;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line-soft);background:linear-gradient(145deg,rgba(73,48,39,.22),rgba(16,13,13,.12))}
 .presetPanel[hidden]{display:none!important}
 .presetPanel__head,.presetPanel__row,.presetPanel__actions{display:flex;align-items:center;gap:7px}
 .presetPanel__head{justify-content:space-between}
@@ -294,18 +294,18 @@ button{color:inherit}
 .usageGuide ul{display:grid;gap:5px;margin:0;padding-left:17px;color:#cbb8ad;font-size:10px;line-height:1.5}
 .usageGuide p{margin:0;color:#cbb8ad;font-size:10px;line-height:1.55}
 .usageGuide a{color:#ffd0b6;text-decoration:underline;text-underline-offset:2px}
-.usageGuide__upsell{border-color:#8a3820!important;background:linear-gradient(135deg,rgba(84,54,112,.3),rgba(30,23,39,.72))!important}
+.usageGuide__upsell{border-color:#8a3820!important;background:linear-gradient(135deg,rgba(240,75,36,.12),rgba(23,17,14,.72))!important}
 .usageGuide__upsell h3{color:#ffe1ce}
-.kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;background:#251c30;border:1px solid #493027;padding:2px 6px;border-radius:7px;color:#fff1e8}
+.kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10px;background:#2b1b16;border:1px solid #493027;padding:2px 6px;border-radius:7px;color:#fff1e8}
 .imagePreview{display:block;max-width:130px;max-height:94px;object-fit:contain;margin-top:7px;border:1px solid #493027;border-radius:10px;background:#100d0d}
 .danger{border-color:rgba(210,103,133,.48)!important;color:#ffb08a!important}
 
 /* Community proposals */
 .proposalBell svg{width:20px;height:20px}
-.proposalFormHint{margin:-3px 0 12px;padding:10px 11px;border:1px solid rgba(240,75,36,.13);border-radius:11px;background:rgba(57,37,77,.18);color:#bca49a;font-size:10px;line-height:1.45}
+.proposalFormHint{margin:-3px 0 12px;padding:10px 11px;border:1px solid rgba(240,75,36,.13);border-radius:11px;background:rgba(240,75,36,.07);color:#bca49a;font-size:10px;line-height:1.45}
 .proposalAttachmentPreview{display:block;max-width:min(100%,340px);max-height:210px;object-fit:contain;margin-top:8px;border:1px solid #493027;border-radius:11px;background:#100d0d}
 .proposalList{display:grid;gap:11px}
-.proposalCard{padding:13px;border:1px solid #382d44;border-radius:14px;background:linear-gradient(145deg,rgba(31,24,41,.82),rgba(17,14,23,.9))}
+.proposalCard{padding:13px;border:1px solid #493027;border-radius:14px;background:linear-gradient(145deg,rgba(43,27,22,.82),rgba(23,17,14,.9))}
 .proposalCard__head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px}
 .proposalCard__title{font-size:12px;font-weight:800;color:#fff1e8}
 .proposalCard__meta{margin-top:4px;color:#bca49a;font-size:9px;line-height:1.45}
@@ -486,7 +486,7 @@ button{color:inherit}
 
 /* Compact category browser and folder controls */
 .categoryFolderToolbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:-2px 0 2px;padding:8px 9px;border:1px solid #493027;border-radius:11px;background:rgba(16,13,13,.96);backdrop-filter:blur(10px)}
-.categoryFolderToolbar__label{font-size:10px;font-weight:800;letter-spacing:.02em;color:#cbb8df}
+.categoryFolderToolbar__label{font-size:10px;font-weight:800;letter-spacing:.02em;color:#cbb8ad}
 .categoryFolderToolbar__actions{display:flex;gap:6px;flex-wrap:wrap}
 .categoryFolderToolbar__actions .btn{min-height:27px;padding:4px 8px;font-size:9px;border-radius:8px}
 .categories{gap:8px;padding:9px}
