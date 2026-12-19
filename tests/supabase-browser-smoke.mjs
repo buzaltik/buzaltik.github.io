@@ -490,6 +490,28 @@ try {
   assert.ok(!(await readMapState()).payload.points.some(point => point.name === newMarkerName),
     "A new marker proposal must not modify the public map before owner approval");
 
+  // The owner overview must place a proposed new marker at its true relative
+  // position on the complete map, not recenter it in the middle of the overview.
+  const overviewPlacement = await ownerPage.evaluate(async proposal => {
+    await renderProposalModal("inbox");
+    const detail = document.querySelector(`[data-proposal-preview="${proposal.id}"]`);
+    const overview = detail?.parentElement?.querySelector(".proposalMapPreview__overviewStage");
+    const marker = overview?.querySelector(".proposalMapPreview__overviewMarker--new");
+    if (!marker) throw new Error("New marker preview did not render its full-map position marker");
+    const result = {
+      left: Number.parseFloat(marker.style.left),
+      top: Number.parseFloat(marker.style.top),
+      expectedLeft: Number(proposal.x) / IMG_W * 100,
+      expectedTop: Number(proposal.y) / IMG_H * 100
+    };
+    closeModal();
+    return result;
+  }, { id: addProposal.id, x: addProposal.x, y: addProposal.y });
+  assert.ok(Math.abs(overviewPlacement.left - overviewPlacement.expectedLeft) < 0.001,
+    "The proposal overview must show the marker at its true horizontal map coordinate");
+  assert.ok(Math.abs(overviewPlacement.top - overviewPlacement.expectedTop) < 0.001,
+    "The proposal overview must show the marker at its true vertical map coordinate");
+
   // Loot edits are part of the existing point-correction proposal.
   // There must not be a separate "suggest resource" action or proposal kind.
   await contributorPage.evaluate(() => {
