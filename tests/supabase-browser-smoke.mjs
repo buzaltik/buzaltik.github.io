@@ -176,27 +176,39 @@ async function signInAsEditor(page, userId, email, expectOwner = false) {
     throw new Error(`Atlas browser sign-in did not establish editor access: ${JSON.stringify(diagnostic)}; ${error.message}`);
   }
 
-  const expectedRole = expectOwner ? "owner" : "editor";
-  try {
-    await page.waitForFunction(role => (
-      editorAuthorized === true
-      && isAdmin === true
-      && currentRole === role
-    ), expectedRole, { timeout: 10000 });
-  } catch (error) {
-    const diagnostic = await page.evaluate(() => ({
-      currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
-      editorAuthorized: typeof editorAuthorized !== "undefined" ? editorAuthorized : null,
-      isAdmin: typeof isAdmin !== "undefined" ? isAdmin : null,
-      currentRole: typeof currentRole !== "undefined" ? currentRole : null,
-      mapApproved: typeof mapApproved !== "undefined" ? mapApproved : null,
-      cloudReady: typeof cloudReady !== "undefined" ? cloudReady : null,
-      adminToggleHidden: document.getElementById("adminToggle")?.hidden,
-      adminToggleText: document.getElementById("adminToggle")?.textContent || "",
-      authNotice: document.getElementById("authNotice")?.textContent || "",
-      syncStatus: document.getElementById("syncStatus")?.textContent || ""
-    }));
-    throw new Error(`Atlas editor sign-in did not establish the expected role and edit mode: ${JSON.stringify({ expectedRole, ...diagnostic })}; ${error.message}`);
+  if (expectOwner) {
+    await page.locator("#adminToggle").click();
+    try {
+      await page.waitForFunction(() => isAdmin === true, null, { timeout: 10000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
+        editorAuthorized: typeof editorAuthorized !== "undefined" ? editorAuthorized : null,
+        isAdmin: typeof isAdmin !== "undefined" ? isAdmin : null,
+        currentRole: typeof currentRole !== "undefined" ? currentRole : null,
+        adminToggleHidden: document.getElementById("adminToggle")?.hidden,
+        adminToggleText: document.getElementById("adminToggle")?.textContent || "",
+        authNotice: document.getElementById("authNotice")?.textContent || "",
+        syncStatus: document.getElementById("syncStatus")?.textContent || ""
+      }));
+      throw new Error(`Atlas owner admin mode did not activate: ${JSON.stringify(diagnostic)}; ${error.message}`);
+    }
+  } else {
+    try {
+      await page.waitForFunction(() => editorAuthorized === true && isAdmin === false && currentRole === "editor", null, { timeout: 10000 });
+    } catch (error) {
+      const diagnostic = await page.evaluate(() => ({
+        currentUserId: typeof currentUser !== "undefined" ? currentUser?.id || null : "undefined",
+        editorAuthorized: typeof editorAuthorized !== "undefined" ? editorAuthorized : null,
+        isAdmin: typeof isAdmin !== "undefined" ? isAdmin : null,
+        currentRole: typeof currentRole !== "undefined" ? currentRole : null,
+        mapApproved: typeof mapApproved !== "undefined" ? mapApproved : null,
+        cloudReady: typeof cloudReady !== "undefined" ? cloudReady : null,
+        authNotice: document.getElementById("authNotice")?.textContent || "",
+        syncStatus: document.getElementById("syncStatus")?.textContent || ""
+      }));
+      throw new Error(`Atlas editor role state is unexpected: ${JSON.stringify(diagnostic)}; ${error.message}`);
+    }
   }
 }
 
