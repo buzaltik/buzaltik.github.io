@@ -191,6 +191,8 @@ function normalizeZoneData(payload) {
     id: zone.id,
     name: String(zone.name).slice(0, 100),
     description: String(zone.description || "").slice(0, 1000),
+    resources: parseZoneResources(Array.isArray(zone.resources) ? zone.resources.join("\n") : ""),
+    editorNotes: String(zone.editorNotes || "").slice(0, 2000),
     groupId: validGroupIds.has(zone.groupId) ? zone.groupId : "",
     categoryId: validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "",
     color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : DEFAULT_ZONE_CATEGORY.color,
@@ -242,7 +244,7 @@ function renderMapZones() {
     });
     const iconPath = getZoneIconPath(zone);
     const iconHtml = iconPath ? `<img class="zonePopup__icon" src="${esc(iconPath)}" alt="">` : "";
-    const resources = group?.resources || [];
+    const resources = [...new Set([...(group?.resources || []), ...(zone.resources || [])])];
     const resourcesHtml = resources.length
       ? `<div class="zonePopup__resources"><span>Добывается:</span>${resources.map(item => `<em>${esc(item)}</em>`).join("")}</div>` : "";
     const groupDescription = group?.description
@@ -492,6 +494,8 @@ function finishZoneDrawing() {
   const group = zoneGroups.find(item => item.id === draftGroupId) || null;
   const html = '<div class="formRow"><label for="zoneName">Название участка</label><input class="field" id="zoneName" maxlength="100" placeholder="Например, Северный участок"></div>' +
     '<div class="formRow"><label for="zoneDescription">Описание участка</label><textarea class="field" id="zoneDescription" rows="3" placeholder="Особенности именно этого участка…"></textarea></div>' +
+    '<div class="formRow"><label for="zoneResources">Что добывается именно здесь (по одному на строку)</label><textarea class="field" id="zoneResources" rows="3"></textarea></div>' +
+    '<div class="formRow"><label for="zoneEditorNotes">Заметки редактора (не отображаются на карте)</label><textarea class="field" id="zoneEditorNotes" rows="2"></textarea></div>' +
     '<div class="formRow"><label for="zoneMapGroup">Папка зон</label>' + buildZoneGroupSelect("zoneMapGroup", draftGroupId) + '</div>' +
     '<div class="formRow"><label for="zoneMapCategory">Категория карты</label>' + buildMapZoneCategorySelect("zoneMapCategory", group?.categoryId || "", true) + '</div>' +
     '<div class="formRow"><label for="zoneColor">Цвет области</label><input id="zoneColor" type="color" value="' + esc(group?.color || DEFAULT_ZONE_CATEGORY.color) + '"></div>' +
@@ -516,6 +520,8 @@ function finishZoneDrawing() {
     const zone = {
       id: crypto.randomUUID(), name,
       description: document.getElementById("zoneDescription")?.value.trim() || "",
+      resources: parseZoneResources(document.getElementById("zoneResources")?.value || ""),
+      editorNotes: document.getElementById("zoneEditorNotes")?.value.trim() || "",
       groupId: selected?.id || "", categoryId,
       color: selected?.color || ci?.value || hashColor(categoryId),
       points
@@ -542,8 +548,9 @@ function openZoneGroupEditor(groupId = "") {
     '<div class="formRow"><label for="zoneGroupCategory">Категория карты</label>' + buildMapZoneCategorySelect("zoneGroupCategory", group?.categoryId || "", true) + '<div class="muted">Фильтр этой категории управляет видимостью всей папки.</div></div>' +
     '<div class="formRow zoneManager__category"><div><label for="zoneGroupColor">Общий цвет</label><input class="field" id="zoneGroupColor" type="color" value="' + esc(group?.color || DEFAULT_ZONE_CATEGORY.color) + '"></div><div><label for="zoneGroupIconMode">Иконка</label><select class="field" id="zoneGroupIconMode"><option value="category" ' + (group?.iconMode !== "none" ? "selected" : "") + '>Иконка категории</option><option value="none" ' + (group?.iconMode === "none" ? "selected" : "") + '>Без иконки</option></select></div></div>' +
     '<div class="formRow"><label for="zoneGroupDescription">Общее описание</label><textarea class="field" id="zoneGroupDescription" rows="3">' + esc(group?.description || "") + '</textarea></div>' +
-    '<div class="formRow"><label for="zoneGroupResources">Что добывается (по одному на строку)</label><textarea class="field" id="zoneGroupResources" rows="4">' + esc((group?.resources || []).join("\n")) + '</textarea></div>' +
-    '<div class="formRow"><label for="zoneGroupEditorNotes">Заметки редактора (не видны игрокам)</label><textarea class="field" id="zoneGroupEditorNotes" rows="3">' + esc(group?.editorNotes || "") + '</textarea></div>' +
+    '<div class="formRow"><label for="zoneGroupResources">Общие ресурсы (по одному на строку)</label><textarea class="field" id="zoneGroupResources" rows="4">' + esc((group?.resources || []).join("\n")) + '</textarea></div>' +
+    '<div class="formRow"><label for="zoneGroupEditorNotes">Заметки редактора (не отображаются на карте)</label><textarea class="field" id="zoneGroupEditorNotes" rows="3">' + esc(group?.editorNotes || "") + '</textarea></div>' +
+    '<div class="formRow"><label><input id="zoneGroupAutoAssign" type="checkbox" ' + (!group ? "checked" : "") + '> Добавить все свободные зоны выбранной категории в эту папку</label></div>' +
     '<div class="modalActions"><button class="btn" id="zoneGroupSaveBtn" type="button">Сохранить</button><button class="btn btn--ghost" id="zoneGroupCancelBtn" type="button">Назад</button></div>';
   openModal(group ? "Настройки папки" : "Новая папка зон", html);
   document.getElementById("zoneGroupCancelBtn")?.addEventListener("click", openZonesManager);
@@ -559,9 +566,18 @@ function openZoneGroupEditor(groupId = "") {
       resources: parseZoneResources(document.getElementById("zoneGroupResources")?.value || ""),
       editorNotes: document.getElementById("zoneGroupEditorNotes")?.value.trim() || ""
     };
+    const previousZoneGroups = mapZones.map(zone => ({ id: zone.id, groupId: zone.groupId }));
+    const autoAssign = !!document.getElementById("zoneGroupAutoAssign")?.checked;
     if (group) Object.assign(group, next); else zoneGroups.push(next);
+    if (autoAssign && next.categoryId) {
+      mapZones.filter(zone => !zone.groupId && zone.categoryId === next.categoryId).forEach(zone => { zone.groupId = next.id; });
+    }
     try { await saveMapZones(); renderMapZones(); openZonesManager(); }
     catch (error) {
+      previousZoneGroups.forEach(previousZone => {
+        const zone = mapZones.find(item => item.id === previousZone.id);
+        if (zone) zone.groupId = previousZone.groupId || "";
+      });
       if (group) Object.assign(group, previous); else zoneGroups = zoneGroups.filter(item => item.id !== next.id);
       alert("Не удалось сохранить папку: " + error.message);
     }
@@ -614,6 +630,8 @@ function openZonesManager() {
     const previous = {...zone};
     const form = '<div class="formRow"><label for="zoneEditName">Название участка</label><input class="field" id="zoneEditName" maxlength="100" value="' + esc(zone.name) + '"></div>' +
       '<div class="formRow"><label for="zoneEditDescription">Описание участка</label><textarea class="field" id="zoneEditDescription" rows="3">' + esc(zone.description) + '</textarea></div>' +
+      '<div class="formRow"><label for="zoneEditResources">Что добывается именно здесь (по одному на строку)</label><textarea class="field" id="zoneEditResources" rows="3">' + esc((zone.resources || []).join("\n")) + '</textarea></div>' +
+      '<div class="formRow"><label for="zoneEditEditorNotes">Заметки редактора (не отображаются на карте)</label><textarea class="field" id="zoneEditEditorNotes" rows="2">' + esc(zone.editorNotes || "") + '</textarea></div>' +
       '<div class="formRow"><label for="zoneEditGroup">Папка зон</label>' + buildZoneGroupSelect("zoneEditGroup", zone.groupId || "") + '</div>' +
       '<div class="formRow"><label for="zoneEditMapCategory">Категория карты</label>' + buildMapZoneCategorySelect("zoneEditMapCategory", getZoneCategoryId(zone), true) + '</div>' +
       '<div class="formRow"><label for="zoneEditColor">Цвет области</label><input id="zoneEditColor" type="color" value="' + esc(getZoneColor(zone)) + '"></div>' +
@@ -632,6 +650,8 @@ function openZonesManager() {
       Object.assign(zone, {
         name: document.getElementById("zoneEditName")?.value.trim() || zone.name,
         description: document.getElementById("zoneEditDescription")?.value.trim() || "",
+        resources: parseZoneResources(document.getElementById("zoneEditResources")?.value || ""),
+        editorNotes: document.getElementById("zoneEditEditorNotes")?.value.trim() || "",
         groupId: g?.id || "", categoryId, color: g?.color || ci?.value || zone.color
       });
       try { await saveMapZones(); renderMapZones(); openZonesManager(); }
