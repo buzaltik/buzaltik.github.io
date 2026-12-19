@@ -682,16 +682,26 @@ try {
   // may accidentally test an earlier missed notification instead of a true race.
   let beforeSameFieldConflict = await readMapState();
   let conflictBaseReady = false;
-  for (let attempt = 0; attempt < 3 && !conflictBaseReady; attempt++) {
+  let conflictBaseDiagnostic = null;
+  for (let attempt = 0; attempt < 5 && !conflictBaseReady; attempt++) {
     await Promise.all([
       ownerPage.evaluate(() => receiveRealtimeMapState()),
       editorPage.evaluate(() => receiveRealtimeMapState())
     ]);
+    // First let each tab finish any legitimate save already queued before
+    // choosing the baseline. A save may advance the database revision while
+    // the tabs are reconciling; that is progress, not a synchronization error.
+    await Promise.all([ownerPage, editorPage].map(page => page.waitForFunction(() => (
+      readMapOperationQueue().length === 0
+      && !cloudSaveInFlight
+      && !cloudSaveTimer
+    ), null, { timeout: 30000 })));
+    const latestBase = await readMapState();
     const expectedBase = {
-      revision: beforeSameFieldConflict.revision,
-      name: beforeSameFieldConflict.payload.points.find(point => point.id === "ci-point")?.name
+      revision: latestBase.revision,
+      name: latestBase.payload.points.find(point => point.id === "ci-point")?.name
     };
-    await Promise.all([ownerPage, editorPage].map(async (page, index) => {
+    const tabStates = await Promise.all([ownerPage, editorPage].map(async page => {
       try {
         await page.waitForFunction(expected => (
           mapRevision === expected.revision
@@ -700,34 +710,32 @@ try {
           && readMapOperationQueue().length === 0
           && !cloudSaveInFlight
           && !cloudSaveTimer
-        ), expectedBase, { timeout: 30000 });
-      } catch (error) {
-        const diagnostic = await page.evaluate(() => ({
+        ), expectedBase, { timeout: 15000 });
+        return { ready: true };
+      } catch {
+        return await page.evaluate(() => ({
+          ready: false,
           mapRevision,
-          expectedPoint: "ci-point",
           localPoint: rawPoints.find(point => point.id === "ci-point")?.name ?? null,
           syncedPoint: cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name ?? null,
           queueLength: readMapOperationQueue().length,
           cloudSaveInFlight,
           cloudSaveTimerActive: Boolean(cloudSaveTimer),
-          cloudSaveAgain,
-          realtimeRefreshQueued,
-          lastCloudSaveError,
-          cloudReady,
-          mapApproved,
-          currentRole
+          lastCloudSaveError
         }));
-        throw new Error(`Editor ${index === 0 ? "owner" : "contributor"} did not reach the shared conflict-test base: ${JSON.stringify({ expectedBase, diagnostic })}; ${error.message}`);
       }
     }));
     const verifiedBase = await readMapState();
-    if (verifiedBase.revision === beforeSameFieldConflict.revision) {
+    conflictBaseDiagnostic = { expectedBase, tabStates, actualRevision: verifiedBase.revision };
+    if (verifiedBase.revision === expectedBase.revision && tabStates.every(item => item.ready)) {
+      beforeSameFieldConflict = verifiedBase;
       conflictBaseReady = true;
     } else {
       beforeSameFieldConflict = verifiedBase;
     }
   }
-  assert.ok(conflictBaseReady, "Both editor tabs must settle on one stable server revision before creating a conflict");
+  assert.ok(conflictBaseReady,
+    `Both editor tabs must settle on one stable server revision before creating a conflict: ${JSON.stringify(conflictBaseDiagnostic)}`);
   const conflictBases = await Promise.all([
     ownerPage.evaluate(async () => {
       const snapshot = {
