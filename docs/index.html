@@ -15,7 +15,7 @@
   <div class="layout" inert>
     <main class="mapWrap">
       <div id="map"></div>
-      <a class="watermark" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer" aria-label="Открыть профиль Buzalt в Discord"><span>an independent field guide</span><b>powered by Buzalt</b></a>
+      <div class="watermark"><span>an independent field guide</span><b>community map</b></div>
       <button id="undoMoveBtn" class="undoMove" type="button" hidden title="Отменить последнее перемещение метки"><span aria-hidden="true">↶</span>Отменить перемещение</button>
       <div id="zoneDrawToolbar" class="zoneDrawToolbar" hidden><span>Отмечайте вершины границы зоны</span><button id="finishZoneDrawBtn" class="btn" type="button">Завершить</button><button id="cancelZoneDrawBtn" class="btn btn--ghost" type="button">Отмена</button></div>
     </main>
@@ -112,7 +112,7 @@
       <div class="authGate__mark" aria-hidden="true"><svg class="authGate__logo" viewBox="0 0 64 64" role="img"><defs><linearGradient id="compassGold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffd18a"/><stop offset=".48" stop-color="#ff762f"/><stop offset="1" stop-color="#a92d17"/></linearGradient></defs><path d="M32 4 35 13M32 4 29 13M32 60 29 51M32 60 35 51M4 32 13 29M4 32 13 35M60 32 51 29M60 32 51 35" fill="none" stroke="url(#compassGold)" stroke-width="2.4" stroke-linecap="round"/><path d="M18 14a23 23 0 0 1 28 0M50 18a23 23 0 0 1 0 28M46 50a23 23 0 0 1-28 0M14 46a23 23 0 0 1 0-28" fill="none" stroke="url(#compassGold)" stroke-width="2.8" stroke-linecap="round"/><path d="m32 13 6 16 13 3-13 6-6 13-6-13-13-6 13-3z" fill="url(#compassGold)" stroke="#ffb05c" stroke-width="1"/><path d="m32 13 0 38-6-13-13-6 13-3z" fill="#ffb45c" opacity=".92"/><path d="m17 48 10 5 5 7 5-7 10-5" fill="none" stroke="url(#compassGold)" stroke-width="2.6" stroke-linejoin="round"/><path d="m20 46 8 4 4 6 4-6 8-4" fill="none" stroke="#ff9a45" stroke-width="1.5" opacity=".8"/></svg></div>
       <div class="authGate__eyebrow">ПУТЕВОЙ АТЛАС · КАРТА AFTERDARK</div>
       <h1>Карта для игроков AfterDark</h1>
-      <p>Путевой Атлас создан Buzalt для игроков сервера AfterDark. На карте отмечены ресурсы, рейдеры и другие точки, полезные для игры на сервере.</p>
+      <p>Путевой Атлас — карта для игроков сервера AfterDark. На карте отмечены ресурсы, рейдеры и другие точки, полезные для игры на сервере.</p>
       <p class="authGate__community">Карта сделана людьми для людей, и вместе мы можем поддерживать её точной и полезной. Если заметите неточность, пропущенную точку или устаревшую информацию — буду благодарен за уточнение и предложение правки. Я всё проверю и обновлю Атлас для всех игроков.</p>
       <div class="authGate__actions">
         <div class="authGate__registerRow">
@@ -131,7 +131,6 @@
         <button id="authGateGuest" class="authGate__guest" type="button">Продолжить как гость</button>
       </div>
       <div id="authGateStatus" class="authGate__status">Без аккаунта доступны карта, поиск и фильтры.</div>
-      <div class="authGate__credit">powered by Buzalt</div>
     </div>
   </section>
 
