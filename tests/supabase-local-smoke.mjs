@@ -37,6 +37,17 @@ async function createConfirmedUser(email) {
 const ownerId = await createConfirmedUser(ownerEmail);
 const editorId = await createConfirmedUser(editorEmail);
 
+// The auth.users registration trigger must have created a pending request.
+// The account-provisioning flow later updates this exact row to approved.
+const { data: autoCreatedRequest, error: autoCreatedRequestError } = await admin
+  .from("map_access_requests")
+  .select("status")
+  .eq("user_id", editorId)
+  .single();
+assert.ifError(autoCreatedRequestError);
+assert.equal(autoCreatedRequest.status, "pending",
+  "Registration trigger must create one pending map access request");
+
 const { error: ownerRoleError } = await admin
   .from("map_editors")
   .insert({ user_id: ownerId, role: "owner" });
@@ -46,6 +57,15 @@ const { error: approvalError } = await admin
   .from("map_access_requests")
   .upsert({ user_id: editorId, status: "approved", reviewed_at: new Date().toISOString(), reviewed_by: ownerId });
 assert.ifError(approvalError);
+const { data: approvedRequest, error: approvedRequestError } = await admin
+  .from("map_access_requests")
+  .select("status, reviewed_by")
+  .eq("user_id", editorId)
+  .single();
+assert.ifError(approvedRequestError);
+assert.equal(approvedRequest.status, "approved",
+  "Provisioning must update the registration trigger's pending request");
+assert.equal(approvedRequest.reviewed_by, ownerId);
 
 const { error: editorRoleError } = await admin
   .from("map_editors")

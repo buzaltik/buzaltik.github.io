@@ -144,13 +144,15 @@ Deno.serve(async request => {
       return json({ error: "Не удалось создать профиль тестового аккаунта" }, 500, headers);
     }
 
-    const { error: accessError } = await admin.from("map_access_requests").insert({
+    // Registration hooks may already have created a pending access request.
+    // Upsert that row to approved instead of inserting a duplicate primary key.
+    const { error: accessError } = await admin.from("map_access_requests").upsert({
       user_id: created.user.id,
       status: "approved",
       requested_at: now,
       reviewed_at: now,
       reviewed_by: owner.id
-    });
+    }, { onConflict: "user_id" });
     if (accessError) {
       await admin.auth.admin.deleteUser(created.user.id);
       console.error("Test account access setup failed:", accessError.message);
