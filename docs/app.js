@@ -4779,8 +4779,35 @@ function addProposalPreviewMarker(stage, point, center, scale, label, grayscale 
   stage.appendChild(marker);
 }
 
+function addProposalOverviewMarker(stage, point, label, grayscale = false) {
+  const marker = document.createElement("span");
+  marker.className = `proposalMapPreview__overviewMarker${grayscale ? " proposalMapPreview__overviewMarker--old" : " proposalMapPreview__overviewMarker--new"}`;
+  const x = Math.max(0, Math.min(100, Number(point.x) / IMG_W * 100));
+  const y = Math.max(0, Math.min(100, Number(point.y) / IMG_H * 100));
+  marker.style.left = `${x}%`;
+  marker.style.top = `${y}%`;
+  marker.title = `${label}: X=${Number(point.x).toFixed(1)} Y=${Number(point.y).toFixed(1)}`;
+  marker.setAttribute("aria-label", marker.title);
+  stage.appendChild(marker);
+}
+
+function addProposalOverviewConnector(stage, before, after) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "proposalMapPreview__overviewConnector");
+  svg.setAttribute("viewBox", "0 0 100 100");
+  svg.setAttribute("preserveAspectRatio", "none");
+  const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  line.setAttribute("x1", String(Number(before.x) / IMG_W * 100));
+  line.setAttribute("y1", String(Number(before.y) / IMG_H * 100));
+  line.setAttribute("x2", String(Number(after.x) / IMG_W * 100));
+  line.setAttribute("y2", String(Number(after.y) / IMG_H * 100));
+  svg.appendChild(line);
+  stage.appendChild(svg);
+}
+
 function mountProposalMapPreview(container, proposal, point) {
-  const stage = container.querySelector(".proposalMapPreview__stage");
+  const stage = container.querySelector(".proposalMapPreview__stage[data-proposal-preview]");
+  const overviewStage = container.querySelector(".proposalMapPreview__overviewStage");
   if (!stage) return;
   const before = proposal.kind === "edit" && point
     ? { x: Number(point.x), y: Number(point.y), category: point.category, markerIcon: point.markerIcon || null }
@@ -4791,10 +4818,32 @@ function mountProposalMapPreview(container, proposal, point) {
     category: proposal.category || point?.category || "building",
     markerIcon: point?.markerIcon || null
   };
+  const imageUrl = assetCache.get("mapBackground") || "map.webp";
+
+  // The overview shows the marker at its real proportional position on the complete map.
+  // Keep the zoomed detail next to it so the owner can verify the exact local area too.
+  if (overviewStage) {
+    const overviewHeight = Math.max(130, overviewStage.clientHeight || stage.clientHeight || 156);
+    overviewStage.style.width = `${overviewHeight * IMG_W / IMG_H}px`;
+    overviewStage.style.backgroundImage = `url("${String(imageUrl).replaceAll('"', "%22")}")`;
+    overviewStage.style.backgroundSize = "100% 100%";
+    overviewStage.style.backgroundPosition = "0 0";
+    overviewStage.innerHTML = "";
+    overviewStage.setAttribute("role", "img");
+    overviewStage.setAttribute("aria-label", proposal.kind === "edit"
+      ? "Обзор всей карты: серый маркер — текущее место, оранжевый — предлагаемое"
+      : "Обзор всей карты с предлагаемой меткой в её реальном положении");
+    if (before && (Math.abs(before.x - after.x) > 0.5 || Math.abs(before.y - after.y) > 0.5)) {
+      addProposalOverviewConnector(overviewStage, before, after);
+    }
+    if (before) addProposalOverviewMarker(overviewStage, before, "Было", true);
+    addProposalOverviewMarker(overviewStage, after, "Будет", false);
+  }
+
   const width = Math.max(220, stage.clientWidth || 320);
   const height = Math.max(130, stage.clientHeight || 156);
   stage.setAttribute("role", "img");
-  stage.setAttribute("aria-label", proposal.kind === "edit" ? "Предпросмотр: старая метка показана серым, новое положение — цветом" : "Предпросмотр предлагаемой метки на карте");
+  stage.setAttribute("aria-label", proposal.kind === "edit" ? "Увеличенный фрагмент: старое и новое положение метки" : "Увеличенный фрагмент с предлагаемой меткой");
   const worldX = before ? (before.x + after.x) / 2 : after.x;
   const worldY = before ? (before.y + after.y) / 2 : after.y;
   const deltaX = before ? Math.abs(before.x - after.x) : 0;
@@ -4804,7 +4853,6 @@ function mountProposalMapPreview(container, proposal, point) {
     (width - 72) / Math.max(deltaX, 520),
     (height - 62) / Math.max(deltaY, 260)
   ));
-  const imageUrl = assetCache.get("mapBackground") || "map.webp";
   stage.style.backgroundImage = `url("${String(imageUrl).replaceAll('"', "%22")}")`;
   stage.style.backgroundSize = `${IMG_W * scale}px ${IMG_H * scale}px`;
   stage.style.backgroundPosition = `${width / 2 - worldX * scale}px ${height / 2 - worldY * scale}px`;
@@ -4826,7 +4874,6 @@ function mountProposalMapPreview(container, proposal, point) {
   if (before) addProposalPreviewMarker(stage, before, center, scale, "Было", true);
   addProposalPreviewMarker(stage, after, center, scale, "Будет", false);
 }
-
 async function renderProposalModal(view) {
   if (!currentUser || !mapApproved) return;
   if (view === "inbox" && currentRole !== "owner") return;
@@ -4874,7 +4921,7 @@ async function renderProposalModal(view) {
       detail = `<div><strong>Метка:</strong> ${esc(point ? (point.name || getCategoryTitle(point.category)) : "Точка больше не найдена")}</div><div><strong>Описание проблемы:</strong><br>${esc(proposal.description || "").replace(/\r?\n/g, "<br>")}</div>`;
     }
     const preview = ownerView && (proposal.kind === "add" || proposal.kind === "edit")
-      ? `<div class="proposalMapPreview"><div class="proposalMapPreview__stage" data-proposal-preview="${esc(proposal.id)}"></div><div class="proposalMapPreview__legend">${proposal.kind === "edit" ? `<span><i class="proposalMapPreview__legendDot proposalMapPreview__legendDot--old"></i> Было</span>` : ""}<span><i class="proposalMapPreview__legendDot proposalMapPreview__legendDot--new"></i> Будет</span></div></div>`
+      ? `<div class="proposalMapPreview"><div class="proposalMapPreview__row"><div class="proposalMapPreview__overviewWrap"><div class="proposalMapPreview__overviewLabel">ВСЯ КАРТА</div><div class="proposalMapPreview__overviewStage"></div></div><div class="proposalMapPreview__stage" data-proposal-preview="${esc(proposal.id)}"></div></div><div class="proposalMapPreview__legend">${proposal.kind === "edit" ? `<span><i class="proposalMapPreview__legendDot proposalMapPreview__legendDot--old"></i> Было</span>` : ""}<span><i class="proposalMapPreview__legendDot proposalMapPreview__legendDot--new"></i> Будет</span></div></div>`
       : "";
     const attachment = signedUrls.get(proposal.id);
     const imageHtml = attachment ? `<img class="proposalCard__image popupDescriptionImage" src="${esc(attachment)}" alt="Вложение к предложению">` : "";
