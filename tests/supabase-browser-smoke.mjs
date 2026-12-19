@@ -863,11 +863,21 @@ try {
   assert.match(await liveNotice.textContent(), /Общая версия этой метки обновилась/,
     "An editor must be warned when the point changes while its form is open");
   await editorPage.keyboard.press("Escape");
-  await ownerPage.waitForFunction(() => cloudSaveInFlight === false, null, { timeout: 10000 });
+  await ownerPage.waitForFunction(() =>
+    cloudSaveInFlight === false && cloudSaveTimer === null && readMapOperationQueue().length === 0,
+  null, { timeout: 10000 });
+  // Let any already-scheduled debounced save settle before taking the baseline.
+  await new Promise(resolve => setTimeout(resolve, 500));
+  await ownerPage.waitForFunction(() =>
+    cloudSaveInFlight === false && cloudSaveTimer === null && readMapOperationQueue().length === 0,
+  null, { timeout: 10000 });
 
   const beforeUiOnlyChange = await readMapState();
   await ownerPage.locator('[data-folder-collapse="folder-ci"]').click();
   await new Promise(resolve => setTimeout(resolve, 1200));
+  await ownerPage.waitForFunction(() =>
+    cloudSaveInFlight === false && cloudSaveTimer === null && readMapOperationQueue().length === 0,
+  null, { timeout: 10000 });
   const afterUiOnlyChange = await readMapState();
   assert.equal(afterUiOnlyChange.revision, beforeUiOnlyChange.revision,
     "Collapsing a category folder must not create a cloud map save");
