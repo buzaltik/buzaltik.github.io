@@ -452,9 +452,17 @@ try {
   assert.match(groupedAppearance.inheritedIcon, /icons\/medicine\.png/);
   assert.match(groupedAppearance.popup, /Обсидиан/);
   assert.match(groupedAppearance.popup, /Медь/);
-  assert.match(groupedAppearance.popup, /Browser scanner group/);
+  assert.match(groupedAppearance.popup, /Browser category-linked zone/);
+  assert.doesNotMatch(groupedAppearance.popup, /Browser scanner group|Medical/);
 
+  // Zone folders can be collapsed and expanded without losing their contents.
+  await ownerPage.evaluate(() => openZonesManager());
+  await ownerPage.locator(`[data-zone-group-collapse="${createdGroup.id}"]`).click();
+  assert.equal(await ownerPage.locator(".zoneGroupCard__body").first().evaluate(element => element.hidden), true);
+  await ownerPage.locator(`[data-zone-group-collapse="${createdGroup.id}"]`).click();
+  assert.equal(await ownerPage.locator(".zoneGroupCard__body").first().evaluate(element => element.hidden), false);
   await ownerPage.evaluate(() => closeModal());
+
   await ownerPage.locator('input[type="checkbox"][data-cat="medical"]').uncheck();
   await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 0, null, { timeout: 10000 });
   await ownerPage.locator('input[type="checkbox"][data-cat="medical"]').check();
@@ -498,6 +506,78 @@ try {
   });
   assert.ok(scaledZone);
   await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
+
+  // The actual right-click menu exposes single-zone move, resize and append-point tools.
+  await ownerPage.evaluate(zoneId => {
+    const layer = zonePolygonLayers.get(zoneId);
+    const polygon = layer?.getLayers?.().find(item => item instanceof L.Polygon);
+    polygon.fire("contextmenu", {
+      originalEvent: new MouseEvent("contextmenu", { bubbles: true, cancelable: true })
+    });
+  }, createdZone.id);
+  await ownerPage.locator("#zoneContextMoveBtn").click();
+  const beforeSingleMove = (await admin.from("map_zones").select("payload").eq("id", "main").single());
+  assert.ifError(beforeSingleMove.error);
+  const oldSingleMovePoint = beforeSingleMove.data.payload.zones.find(zone => zone.id === createdZone.id).points[0];
+  await ownerPage.evaluate(() => {
+    const handle = zoneEditHandlesLayer.getLayers()[0];
+    const current = handle.getLatLng();
+    handle.setLatLng([current.lat + 2, current.lng + 3]);
+    handle.fire("drag", { target: handle });
+    finishZoneDrawing();
+  });
+  const singleMovedZone = await waitFor("right-click move persisted for a single zone", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    const zone = data?.payload?.zones?.find(item => item.id === createdZone.id);
+    return zone && Math.abs(zone.points[0].x - (oldSingleMovePoint.x + 3)) < 0.02 && Math.abs(zone.points[0].y - (oldSingleMovePoint.y + 2)) < 0.02 ? zone : null;
+  });
+  assert.ok(singleMovedZone);
+
+  await ownerPage.evaluate(zoneId => {
+    const polygon = zonePolygonLayers.get(zoneId)?.getLayers?.().find(item => item instanceof L.Polygon);
+    polygon.fire("contextmenu", { originalEvent: new MouseEvent("contextmenu", { bubbles: true, cancelable: true }) });
+  }, createdZone.id);
+  await ownerPage.locator("#zoneContextScaleBtn").click();
+  const beforeSingleScale = singleMovedZone.points;
+  await ownerPage.evaluate(() => {
+    const handle = zoneEditHandlesLayer.getLayers()[0];
+    const current = handle.getLatLng();
+    handle.setLatLng([current.lat + 5, current.lng + 5]);
+    handle.fire("drag", { target: handle });
+    finishZoneDrawing();
+  });
+  const singleScaledZone = await waitFor("right-click resize persisted for a single zone", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    const zone = data?.payload?.zones?.find(item => item.id === createdZone.id);
+    return zone && zone.points.some((point, index) =>
+      Math.abs(point.x - beforeSingleScale[index].x) > 0.1 || Math.abs(point.y - beforeSingleScale[index].y) > 0.1
+    ) ? zone : null;
+  });
+  assert.ok(singleScaledZone);
+
+  await ownerPage.evaluate(zoneId => {
+    const polygon = zonePolygonLayers.get(zoneId)?.getLayers?.().find(item => item instanceof L.Polygon);
+    polygon.fire("contextmenu", { originalEvent: new MouseEvent("contextmenu", { bubbles: true, cancelable: true }) });
+  }, createdZone.id);
+  await ownerPage.locator("#zoneContextAppendBtn").click();
+  const appendPoint = {
+    x: (singleScaledZone.points[0].x + singleScaledZone.points[1].x) / 2,
+    y: (singleScaledZone.points[0].y + singleScaledZone.points[1].y) / 2 + 0.3
+  };
+  await ownerPage.evaluate(point => {
+    map.fire("click", { latlng: L.latLng(point.y, point.x) });
+    finishZoneDrawing();
+  }, appendPoint);
+  const appendedZone = await waitFor("right-click append point persisted on a single zone", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    const zone = data?.payload?.zones?.find(item => item.id === createdZone.id);
+    return zone?.points?.length === singleScaledZone.points.length + 1 ? zone : null;
+  });
+  assert.ok(appendedZone);
+  assert.equal(appendedZone.points.some(point => Math.abs(point.x - appendPoint.x) < 0.02 && Math.abs(point.y - appendPoint.y) < 0.02), true);
 
   // Redrawing replaces only the selected polygon's geometry, not its group or metadata.
   await ownerPage.evaluate(() => openZonesManager());
