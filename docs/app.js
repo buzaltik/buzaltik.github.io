@@ -1425,6 +1425,13 @@ async function uploadPendingAssets() {
     const path = cloudAssetPath(key);
     if (!dataUrl || !path || !String(dataUrl).startsWith("data:")) continue;
     const blob = imageDataUrlToBlob(dataUrl);
+    const isDescriptionImage = key.startsWith("custom-description:");
+    const uploadLabel = isDescriptionImage
+      ? "Загружаю картинку описания метки…"
+      : key.startsWith("custom-icon:")
+        ? "Загружаю иконку метки…"
+        : "Загружаю изображение карты…";
+    showGlobalSaveProgress("working", uploadLabel);
     const { error } = await supabaseClient.storage.from(ASSET_BUCKET).upload(path, blob, {
       upsert: true,
       contentType: blob.type
@@ -1432,6 +1439,9 @@ async function uploadPendingAssets() {
     if (error) throw error;
     localStorage.setItem(`buzmap_asset_synced_v1:${key}`, "1");
     dirtyAssetKeys.delete(key);
+    showGlobalSaveProgress("working", isDescriptionImage
+      ? "Картинка метки загружена. Сохраняю изменения метки…"
+      : "Изображение загружено. Сохраняю изменения карты…");
   }
 }
 
