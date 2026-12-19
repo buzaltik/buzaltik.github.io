@@ -459,6 +459,10 @@ try {
     proposalMoveMarker.setLatLng([123.45, 234.56]);
     proposalMoveMarker.fire("dragend");
   });
+  await contributorPage.locator("#proposalMoveMode").waitFor({ state: "visible", timeout: 5000 });
+  assert.equal(await contributorPage.locator("#proposalName").count(), 0,
+    "Dropping the marker must not reopen the proposal form automatically");
+  await contributorPage.locator("#proposalMoveCancel").click();
   await contributorPage.locator("#proposalName").waitFor({ state: "visible", timeout: 5000 });
   assert.equal(await contributorPage.locator("#proposalName").inputValue(), newMarkerName,
     "The new marker name must survive the move flow");
