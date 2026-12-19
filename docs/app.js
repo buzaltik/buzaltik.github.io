@@ -134,6 +134,10 @@ let zoneDrawMode = false;
 let zoneDraftPoints = [];
 let zoneEditingId = null;
 let zoneEditingOriginal = null;
+let zoneAppendMode = false;
+let zoneAppendAddedCount = 0;
+let zoneReturnToManagerOnFinish = false;
+let collapsedZoneGroupIds = new Set();
 let zoneEditHandlesLayer = L.layerGroup().addTo(map);
 let zoneLayer = L.layerGroup().addTo(map);
 let zonePolygonLayers = new Map();
@@ -244,8 +248,6 @@ function renderMapZones() {
   zonePolygonLayers.clear();
   for (const zone of mapZones) {
     const group = getZoneGroup(zone);
-    const categoryId = getZoneCategoryId(zone);
-    const categoryName = getMapZoneCategoryName(categoryId);
     const color = getZoneColor(zone);
     const polygon = L.polygon(zone.points.map(point => [point.y, point.x]), {
       color, weight: 2.5, opacity: 0.95, fillColor: color, fillOpacity: 0.2, interactive: true
@@ -259,8 +261,15 @@ function renderMapZones() {
       ? `<div class="zonePopup__description">${esc(group.description).replace(/\r?\n/g, "<br>")}</div>` : "";
     const zoneDescription = zone.description
       ? `<div class="zonePopup__description">${esc(zone.description).replace(/\r?\n/g, "<br>")}</div>` : "";
-    const groupLabel = group ? `<div class="zonePopup__group">${esc(group.name)}</div>` : "";
-    polygon.bindPopup(`<div class="zonePopup">${iconHtml}<div class="zonePopup__category">${esc(categoryName)}</div>${groupLabel}<strong>${esc(zone.name)}</strong>${resourcesHtml}${groupDescription}${zoneDescription}</div>`);
+    polygon.bindPopup(`<div class="zonePopup">${iconHtml}<strong class="zonePopup__title">${esc(zone.name)}</strong>${resourcesHtml}${groupDescription}${zoneDescription}</div>`);
+    polygon.on("contextmenu", event => {
+      if (!isZoneOwner() || !isAdmin) return;
+      if (event.originalEvent) {
+        L.DomEvent.preventDefault(event.originalEvent);
+        L.DomEvent.stopPropagation(event.originalEvent);
+      }
+      openZoneContextMenu(zone.id);
+    });
     const zoneLayers = [polygon];
     if (iconPath) {
       const center = {
