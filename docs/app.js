@@ -4719,7 +4719,7 @@ function authRedirectUrl() {
   if (["localhost", "127.0.0.1"].includes(location.hostname) && location.port === "8000") {
     return `${location.origin}${location.pathname}`;
   }
-  return "https://buzaltik.github.io/";
+  return `${location.origin}${location.pathname}`;
 }
 
 function openAuthModal(mode = "login") {
@@ -4729,7 +4729,7 @@ function openAuthModal(mode = "login") {
   }
   const signup = mode === "signup";
   openModal(signup ? "Создать аккаунт" : "Войти в Путевой Атлас", `
-    <div class="helpText">${signup ? "Карту можно смотреть без аккаунта. Укажите постоянную почту: временные адреса не принимаются. Подтвердите почту и напишите Buzalt в Discord, чтобы владелец одобрил отправку предложений. Прямое редактирование выдаётся отдельно." : "Карта открыта для просмотра всем. Войдите, чтобы пользоваться личными пресетами; для отправки предложений нужен подтверждённый владельцем доступ."}</div>
+    <div class="helpText">${signup ? "Карту можно смотреть без аккаунта. Укажите постоянную почту: временные адреса не принимаются. После регистрации подтвердите адрес электронной почты. Затем владелец проверит заявку и откроет доступ к предложениям. Прямое редактирование выдаётся отдельно." : "Карта открыта для просмотра всем. Войдите, чтобы пользоваться личными пресетами; для отправки предложений нужен подтверждённый владельцем доступ."}</div>
     <div class="formRow"><label for="authEmail">Электронная почта</label><input class="field" id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com" /></div>
     <div class="formRow"><label for="authPassword">Пароль</label><input class="field" id="authPassword" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required placeholder="Не менее 8 символов" /></div>
     <div id="authNotice" class="helpText" role="status"></div>
@@ -4739,7 +4739,6 @@ function openAuthModal(mode = "login") {
       ${signup ? `<button class="btn btn--ghost" type="button" id="authResend">Отправить письмо подтверждения повторно</button>` : ""}
       ${!signup ? `<button class="btn btn--ghost" type="button" id="authReset">Сбросить пароль</button>` : ""}
     </div>
-    ${signup ? `<div class="formActions"><a class="btn btn--ghost" href="https://discord.com/users/204996535069442048" target="_blank" rel="noopener noreferrer">Написать Buzalt в Discord</a></div>` : ""}
   `);
   const notice = document.getElementById("authNotice");
   document.getElementById("authModeToggle")?.addEventListener("click", () => openAuthModal(signup ? "login" : "signup"));
@@ -4778,8 +4777,13 @@ function openAuthModal(mode = "login") {
         : errorText;
       return;
     }
-    if (signup && !result.data?.session) {
-      if (notice) notice.textContent = "Аккаунт создан. Подтвердите почту по ссылке из письма, затем войдите. После этого владелец вручную одобрит доступ к карте.";
+    if (signup) {
+      if (result.data?.session) {
+        await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, false);
+        if (notice) notice.textContent = "Регистрация прошла успешно. Ваша заявка ожидает проверки владельцем. После проверки доступ к предложениям появится автоматически. Дополнительно писать владельцу не нужно."; 
+      } else {
+        if (notice) notice.textContent = "Регистрация создана. Проверьте почту и подтвердите адрес по ссылке из письма. После подтверждения владелец проверит вашу заявку и откроет доступ к предложениям. Дополнительно писать владельцу не нужно."; 
+      }
       return;
     }
     closeModal();
