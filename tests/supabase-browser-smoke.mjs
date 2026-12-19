@@ -409,10 +409,18 @@ try {
   assert.equal(createdGroup.color, "#7a55cc");
   assert.deepEqual(createdGroup.resources, ["Обсидиан", "Железо"]);
   assert.equal(createdGroup.editorNotes, "Only visible to map editors");
+  const autoAssignedZone = await waitFor("all free zones of the selected category auto-assigned to the new group", async () => {
+    const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
+    assert.ifError(error);
+    return data?.payload?.zones?.find(zone => zone.id === createdZone.id && zone.groupId === createdGroup.id) || null;
+  });
+  assert.equal(autoAssignedZone.categoryId, "medical");
 
   await ownerPage.evaluate(() => openZonesManager());
   await ownerPage.locator(`[data-zone-edit="${createdZone.id}"]`).click();
   await ownerPage.locator("#zoneEditGroup").selectOption(createdGroup.id);
+  await ownerPage.locator("#zoneEditResources").fill("Медь\nРедкий кристалл");
+  await ownerPage.locator("#zoneEditEditorNotes").fill("Per-zone editor note");
   await ownerPage.locator("#zoneEditSaveBtn").click();
   const groupedZone = await waitFor("existing zone linked to a zone group", async () => {
     const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
@@ -420,6 +428,8 @@ try {
     return data?.payload?.zones?.find(zone => zone.id === createdZone.id && zone.groupId === createdGroup.id) || null;
   });
   assert.equal(groupedZone.categoryId, "medical");
+  assert.deepEqual(groupedZone.resources, ["Медь", "Редкий кристалл"]);
+  assert.equal(groupedZone.editorNotes, "Per-zone editor note");
   await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
   const groupedAppearance = await ownerPage.evaluate(zoneId => {
     const layer = zonePolygonLayers.get(zoneId);
