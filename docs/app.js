@@ -4667,6 +4667,10 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       notice.classList.toggle("proposalNotice--error", failed);
     };
     if (!currentUser || !mapApproved || editorAuthorized) return setNotice("Сейчас этот аккаунт не может отправлять предложения.", true);
+    // Re-read the profile before any attachment upload or proposal insert. This
+    // prevents stale client state from allowing a submission without a saved nickname.
+    await refreshCurrentProfile(false);
+    if (profileLoadFailed) return setNotice("Не удалось проверить ваш никнейм. Проверьте подключение и попробуйте ещё раз.", true);
     if (!currentProfile?.nickname) { openNicknameModal(true); return; }
     const description = String(document.getElementById("proposalDescription")?.value || "").trim();
     const name = isPointProposal ? String(document.getElementById("proposalName")?.value || "").trim() : "";
