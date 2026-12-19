@@ -1351,6 +1351,9 @@ try {
   assert.equal(afterAuthRefresh.revision, afterUiOnlyChange.revision,
     "An auth refresh without map edits must not save the map");
 
+  // Close the account dialog so it does not intercept clicks on the map controls.
+  await ownerPage.evaluate(() => closeModal());
+
   // Map display controls must always expose their action and current state as text.
   const displayControls = ownerPage.locator(".buzmapZoomMotion__button");
   await displayControls.nth(0).waitFor({ state: "visible" });
