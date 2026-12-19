@@ -4490,14 +4490,12 @@ function startProposalMoveMode(draft) {
       x: Number(Math.max(0, Math.min(3734, position.lng)).toFixed(2)),
       y: Number(Math.max(0, Math.min(5600, position.lat)).toFixed(2))
     };
-    clearProposalMoveMode();
-    openProposalForm(activeDraft.kind, {
-      point: activeDraft.point,
-      coordinates,
-      category: activeDraft.category,
-      draft: { ...activeDraft, coordinates, locationChanged: true },
-      markerType: activeDraft.markerType || null
-    });
+    // Keep the map in move mode after dropping the marker. The user explicitly
+    // returns to the proposal form with the "Назад к предложению" button.
+    proposalMoveDraft = { ...activeDraft, coordinates, locationChanged: true };
+    if ($proposalMoveModeName) {
+      $proposalMoveModeName.textContent = activeDraft.point?.name || activeDraft.name || activeDraft.markerType?.name || getCategoryTitle(activeDraft.category);
+    }
   });
 }
 
