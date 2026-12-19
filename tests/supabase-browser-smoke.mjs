@@ -745,6 +745,13 @@ try {
   }
   assert.equal(resolvedState.revision, afterSameFieldConflict.revision + 1,
     "Choosing to keep the local version must create one new accepted revision");
+
+  // Re-enable live map updates after the deliberate disconnect used to create
+  // the conflict; the rest of the smoke test verifies normal cross-tab sync.
+  await Promise.all([
+    ownerPage.evaluate(() => syncRealtimeSubscriptions()),
+    editorPage.evaluate(() => syncRealtimeSubscriptions())
+  ]);
   await waitFor("both browser tabs to show the explicitly chosen conflict resolution", async () => {
     const [conflictPoint, winningPoint] = await Promise.all([
       readBrowserPoint(conflictPage),
