@@ -4722,81 +4722,34 @@ function authRedirectUrl() {
   return `${location.origin}${location.pathname}`;
 }
 
-function openAuthModal(mode = "login") {
+function openAuthModal() {
   if (!supabaseClient) {
     alert("Настройки подключения к Supabase не найдены.");
     return;
   }
-  const signup = mode === "signup";
-  openModal(signup ? "Создать аккаунт" : "Войти в Путевой Атлас", `
-    <div class="helpText">${signup ? "Карту можно смотреть без аккаунта. Укажите постоянную почту: временные адреса не принимаются. После регистрации подтвердите адрес электронной почты. Затем владелец проверит заявку и откроет доступ к предложениям. Прямое редактирование выдаётся отдельно." : "Карта открыта для просмотра всем. Войдите, чтобы пользоваться личными пресетами; для отправки предложений нужен подтверждённый владельцем доступ."}</div>
-    <div class="formRow"><label for="authEmail">Электронная почта</label><input class="field" id="authEmail" type="email" autocomplete="email" required placeholder="name@example.com" /></div>
-    <div class="formRow"><label for="authPassword">Пароль</label><input class="field" id="authPassword" type="password" autocomplete="${signup ? "new-password" : "current-password"}" minlength="8" required placeholder="Не менее 8 символов" /></div>
+  openModal("Войти в Путевой Атлас", `
+    <div class="helpText">Войдите через Discord — вводить почту и придумывать отдельный пароль не нужно. После первого входа владелец проверит вашу заявку. До одобрения карта доступна только для просмотра.</div>
     <div id="authNotice" class="helpText" role="status"></div>
     <div class="formActions">
-      <button class="btn" type="button" id="authSubmit">${signup ? "Зарегистрироваться" : "Войти"}</button>
-      <button class="btn btn--ghost" type="button" id="authModeToggle">${signup ? "У меня уже есть аккаунт" : "Создать аккаунт"}</button>
-      ${signup ? `<button class="btn btn--ghost" type="button" id="authResend">Отправить письмо подтверждения повторно</button>` : ""}
-      ${!signup ? `<button class="btn btn--ghost" type="button" id="authReset">Сбросить пароль</button>` : ""}
+      <button class="btn" type="button" id="discordAuthButton">Продолжить через Discord</button>
     </div>
   `);
   const notice = document.getElementById("authNotice");
-  document.getElementById("authModeToggle")?.addEventListener("click", () => openAuthModal(signup ? "login" : "signup"));
-  document.getElementById("authResend")?.addEventListener("click", async () => {
-    const email = String(document.getElementById("authEmail")?.value || "").trim();
-    if (!email) {
-      if (notice) notice.textContent = "Сначала укажите адрес электронной почты.";
-      return;
-    }
-    const { error } = await supabaseClient.auth.resend({
-      type: "signup",
-      email,
-      options: { emailRedirectTo: authRedirectUrl() }
-    });
-    if (notice) notice.textContent = error ? error.message : "Ссылка отправлена повторно. Проверьте почту.";
-  });
-  document.getElementById("authSubmit")?.addEventListener("click", async () => {
-    const email = String(document.getElementById("authEmail")?.value || "").trim();
-    const password = String(document.getElementById("authPassword")?.value || "");
-    if (!email || password.length < 8) {
-      if (notice) notice.textContent = "Укажите почту и пароль длиной не менее 8 символов.";
-      return;
-    }
-    const submit = document.getElementById("authSubmit");
-    if (submit) submit.disabled = true;
-    if (notice) notice.textContent = signup ? "Создаю аккаунт…" : "Выполняю вход…";
-    const result = signup
-      ? await supabaseClient.auth.signUp({ email, password, options: { emailRedirectTo: authRedirectUrl() } })
-      : await supabaseClient.auth.signInWithPassword({ email, password });
-    if (submit) submit.disabled = false;
-    if (result.error) {
-      const errorText = String(result.error.message || "");
-      const temporaryEmailBlocked = /disposable|temporary email|одноразов|временн.*почт/i.test(errorText);
-      if (notice) notice.textContent = temporaryEmailBlocked
-        ? "Этот адрес относится к временным почтам. Укажите обычный адрес, к которому у вас останется доступ."
-        : errorText;
-      return;
-    }
-    if (signup) {
-      if (result.data?.session) {
-        await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, false);
-        if (notice) notice.textContent = "Регистрация прошла успешно. Ваша заявка ожидает проверки владельцем. После проверки доступ к предложениям появится автоматически. Дополнительно писать владельцу не нужно."; 
-      } else {
-        if (notice) notice.textContent = "Регистрация создана. Проверьте почту и подтвердите адрес по ссылке из письма. После подтверждения владелец проверит вашу заявку и откроет доступ к предложениям. Дополнительно писать владельцу не нужно."; 
+  const button = document.getElementById("discordAuthButton");
+  button?.addEventListener("click", async () => {
+    button.disabled = true;
+    if (notice) notice.textContent = "Переходим к авторизации Discord…";
+    const { error } = await supabaseClient.auth.signInWithOAuth({
+      provider: "discord",
+      options: {
+        redirectTo: authRedirectUrl(),
+        scopes: "identify email"
       }
-      return;
+    });
+    if (error) {
+      button.disabled = false;
+      if (notice) notice.textContent = "Не удалось открыть Discord: " + error.message;
     }
-    closeModal();
-    await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, false);
-  });
-  document.getElementById("authReset")?.addEventListener("click", async () => {
-    const email = String(document.getElementById("authEmail")?.value || "").trim();
-    if (!email) {
-      if (notice) notice.textContent = "Сначала укажите адрес электронной почты.";
-      return;
-    }
-    const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl() });
-    if (notice) notice.textContent = error ? error.message : "Ссылка для сброса пароля отправлена на почту.";
   });
 }
 
