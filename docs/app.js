@@ -3458,7 +3458,7 @@ function getPointPopupHtml(point) {
       ${description ? `<section class="pointCard__description">${description}</section>` : ""}
       ${lootHtml}
       ${updatedLabel ? `<footer class="pointCard__meta">Обновлено: ${esc(updatedLabel)}</footer>` : ""}
-      ${isAdmin ? `<div class="popupProposalActions"><button data-edit-point="${esc(point.id)}" class="btn" type="button">Редактировать точку</button></div>` : ""}
+      ${isAdmin ? `<div class="pointPopupAdminActions"><button data-edit-point="${esc(point.id)}" class="btn" type="button">Редактировать точку</button></div>` : ""}
     </article>
   `;
 }
