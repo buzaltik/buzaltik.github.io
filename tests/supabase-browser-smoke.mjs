@@ -769,6 +769,27 @@ try {
   assert.equal(await conflictPage.locator("#mapConflictResolveBtn").count(), 0,
     "The conflict action must disappear after the local queue is resolved");
 
+  // If a server update arrives while another editor has the point form open,
+  // show a live warning before that editor submits its draft.
+  await Promise.all([
+    editorPage.evaluate(() => openPointEditor("ci-point")),
+    ownerPage.evaluate(() => openPointEditor("ci-point"))
+  ]);
+  await ownerPage.locator("#pDesc").fill("Remote update while the other editor is typing");
+  await ownerPage.locator("#pSaveBtn").click();
+  await waitFor("the remote description edit to be committed", async () => {
+    const state = await readMapState();
+    return state.payload.points.find(point => point.id === "ci-point")?.desc === "Remote update while the other editor is typing"
+      ? state
+      : null;
+  });
+  const liveNotice = editorPage.locator("#pointEditorRemoteNotice");
+  await liveNotice.waitFor({ state: "visible", timeout: 10000 });
+  assert.match(await liveNotice.textContent(), /Общая версия этой метки обновилась/,
+    "An editor must be warned when the point changes while its form is open");
+  await editorPage.locator('[data-close]').first().click();
+  await ownerPage.waitForFunction(() => cloudSaveInFlight === false, null, { timeout: 10000 });
+
   const beforeUiOnlyChange = await readMapState();
   await ownerPage.locator('[data-folder-collapse="folder-ci"]').click();
   await new Promise(resolve => setTimeout(resolve, 1200));
