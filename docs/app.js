@@ -2254,8 +2254,17 @@ function syncRealtimeSubscriptions() {
       if (currentUser) void refreshCurrentUser(currentUser, false);
     })
     .subscribe(status => {
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      if (status === "SUBSCRIBED") {
+        // A successful join after a reconnect is not enough: reconcile the
+        // latest server snapshot so writes made during the disconnect are seen.
+        if (currentUser?.id === subscribedUserId && mapApproved && cloudReady) {
+          void receiveRealtimeMapState();
+        }
+      } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
         console.warn("Realtime для журнала и доступа временно недоступен:", status);
+        if (currentUser?.id === subscribedUserId && mapApproved && cloudReady && !navigator.onLine) {
+          setSyncStatus("Нет подключения к сети. Локальные изменения сохранены.", true);
+        }
       }
     });
 }
@@ -5789,7 +5798,46 @@ $authGateBenefitsToggle?.addEventListener("click", () => {
   if ($authGateBenefits) $authGateBenefits.hidden = !expanded;
 });
 $undoMoveBtn?.addEventListener("click", undoLastMarkerMove);
-window.addEventListener("focus", () => { void refreshGuestAccessSetting(); });
+function handleMapNetworkOffline() {
+  if (currentUser && mapApproved && editorAuthorized) {
+    setSyncStatus("Нет подключения к сети. Локальные изменения сохранены.", true);
+  }
+}
+
+async function handleMapNetworkOnline() {
+  if (!supabaseClient || !currentUser || !mapApproved || !cloudReady) return;
+  setSyncStatus("Связь восстановлена. Проверяю изменения…");
+  const oldChannel = realtimeChannel;
+  realtimeChannel = null;
+  realtimeUserId = null;
+  if (oldChannel) {
+    try { await supabaseClient.removeChannel(oldChannel); }
+    catch (error) { console.warn("Не удалось переподключить канал синхронизации:", error); }
+  }
+  if (!navigator.onLine || !currentUser || !mapApproved || !cloudReady) return;
+  syncRealtimeSubscriptions();
+  try {
+    await receiveRealtimeMapState();
+    if (readMapOperationQueue().length) {
+      setSyncStatus("Связь восстановлена. Отправляю накопленные изменения…");
+      scheduleCloudSave();
+    } else {
+      setSyncStatus("Синхронизация восстановлена");
+    }
+  } catch (error) {
+    console.warn("Не удалось восстановить синхронизацию карты:", error);
+    setSyncStatus("Связь есть, но синхронизация ещё не восстановлена. Повторите позже.", true);
+  }
+}
+
+window.addEventListener("offline", handleMapNetworkOffline);
+window.addEventListener("online", () => { void handleMapNetworkOnline(); });
+window.addEventListener("focus", () => {
+  void refreshGuestAccessSetting();
+  if (navigator.onLine && supabaseClient && currentUser && mapApproved && cloudReady && !realtimeChannel) {
+    void handleMapNetworkOnline();
+  }
+});
 window.addEventListener("keydown", event => {
   if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || event.shiftKey) return;
   const target = event.target;
