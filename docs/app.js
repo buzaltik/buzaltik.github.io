@@ -4821,7 +4821,7 @@ function mountProposalMapPreview(container, proposal, point) {
     x: Number(proposal.x),
     y: Number(proposal.y),
     category: proposal.category || point?.category || "building",
-    markerIcon: point?.markerIcon || null
+    markerIcon: proposal.marker_icon || point?.markerIcon || null
   };
   const imageUrl = assetCache.get("mapBackground") || "map.webp";
 
