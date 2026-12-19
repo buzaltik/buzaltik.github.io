@@ -1013,3 +1013,17 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(max-width:380px){
   .modal__body .formActions{grid-template-columns:1fr}
 }
+
+
+/* Live notice when a shared marker changes during an edit session */
+.editorConflictNotice{
+  margin:0 0 12px;
+  padding:10px 12px;
+  border:1px solid rgba(232,130,65,.42);
+  border-radius:12px;
+  background:rgba(232,130,65,.11);
+  color:#ffe0c5;
+  font-size:12px;
+  line-height:1.45;
+}
+.editorConflictNotice[hidden]{display:none!important}
