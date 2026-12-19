@@ -34,6 +34,8 @@ function updateMarkerClusteringToggle() {
   $markerClusteringToggle.setAttribute("aria-label", `Группировка меток ${state}. Нажмите, чтобы ${markerClusteringEnabled ? "выключить" : "включить"}.`);
   $markerClusteringToggle.title = `Группировка близких меток одной категории: ${state}.`;
   $markerClusteringToggle.classList.toggle("buzmapZoomMotion__button--active", markerClusteringEnabled);
+  const stateLabel = $markerClusteringToggle.querySelector(".buzmapZoomMotion__state");
+  if (stateLabel) stateLabel.textContent = markerClusteringEnabled ? "Вкл." : "Выкл.";
 }
 
 function setMarkerClustering(enabled) {
@@ -50,6 +52,8 @@ function updateMarkerAnimationToggle() {
   $markerAnimationToggle.setAttribute("aria-label", `Анимация иконок при зуме ${state}. Нажмите, чтобы ${markerZoomAnimationEnabled ? "выключить" : "включить"}.`);
   $markerAnimationToggle.title = `Анимация иконок при увеличении и уменьшении: ${state}.`;
   $markerAnimationToggle.classList.toggle("buzmapZoomMotion__button--active", markerZoomAnimationEnabled);
+  const stateLabel = $markerAnimationToggle.querySelector(".buzmapZoomMotion__state");
+  if (stateLabel) stateLabel.textContent = markerZoomAnimationEnabled ? "Вкл." : "Выкл.";
 }
 
 function setMarkerZoomAnimation(enabled) {
@@ -80,11 +84,11 @@ markerZoomMotionControl.onAdd = () => {
   const container = L.DomUtil.create("div", "buzmapZoomMotion leaflet-bar");
   $markerAnimationToggle = L.DomUtil.create("button", "buzmapZoomMotion__button", container);
   $markerAnimationToggle.type = "button";
-  $markerAnimationToggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18m-4-3 4 3 4-3M17 21V3m-4 3 4-3 4 3"/></svg><i></i>`;
+  $markerAnimationToggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18m-4-3 4 3 4-3M17 21V3m-4 3 4-3 4 3"/></svg><span class="buzmapZoomMotion__label">Анимация меток</span><span class="buzmapZoomMotion__state"></span>`;
   $markerAnimationToggle.addEventListener("click", () => setMarkerZoomAnimation(!markerZoomAnimationEnabled));
   $markerClusteringToggle = L.DomUtil.create("button", "buzmapZoomMotion__button", container);
   $markerClusteringToggle.type = "button";
-  $markerClusteringToggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="12" cy="17" r="3"/><path d="M9.5 9 11 14m3.5-5L13 14"/></svg><i></i>`;
+  $markerClusteringToggle.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="7" r="3"/><circle cx="17" cy="7" r="3"/><circle cx="12" cy="17" r="3"/><path d="M9.5 9 11 14m3.5-5L13 14"/></svg><span class="buzmapZoomMotion__label">Группировать метки</span><span class="buzmapZoomMotion__state"></span>`;
   $markerClusteringToggle.addEventListener("click", () => setMarkerClustering(!markerClusteringEnabled));
   L.DomEvent.disableClickPropagation(container);
   L.DomEvent.disableScrollPropagation(container);
