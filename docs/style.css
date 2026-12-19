@@ -1029,3 +1029,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 
 /* A completed success toast must not block editing controls beneath it. */
 .globalSaveProgress--success{pointer-events:none}
+.pointPopupAdminActions{display:grid;gap:6px;margin-top:10px;padding-top:9px;border-top:1px solid rgba(255,255,255,.12)}
+.pointPopupAdminActions .btn{width:100%;text-align:left}
+.pointCard .pointPopupAdminActions{margin-top:0;padding-top:8px}
+.leaflet-popup-content .pointPopupAdminActions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
