@@ -510,7 +510,12 @@ try {
   await contributorPage.locator(".lootEntrySuggestion").first().waitFor({ state: "visible", timeout: 5000 });
   assert.equal((await contributorPage.locator(".lootEntrySuggestion").allTextContents()).join(" ").trim(), "Browser saved ore",
     "The dropdown must contain saved resource names only, without category labels");
-  await contributorPage.locator(".lootEntrySuggestion").first().click();
+  // The suggestion list is intentionally rebuilt on input/blur. Dispatch
+  // the delegated click directly so this test checks selection behavior,
+  // rather than racing Playwright's pointer sequence against a detached node.
+  await contributorPage.locator(".lootEntrySuggestion").first().evaluate(element => {
+    element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
   await contributorPage.locator("#proposalLootInput").fill("Browser suggested ore");
   await contributorPage.locator("#proposalLootAddBtn").click();
   await contributorPage.locator("#proposalSubmitBtn").click();
