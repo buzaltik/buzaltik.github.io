@@ -551,6 +551,7 @@ try {
   assert.ok(!(await readMapState()).payload.points.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
     "A correction proposal must not modify the public map before owner approval");
 
+  const revisionBeforeProposalApproval = (await readMapState()).revision;
   await ownerPage.evaluate(() => renderProposalModal("inbox"));
   const approveEdit = ownerPage.locator(`[data-proposal-review="approved"][data-proposal-id="${editProposal.id}"]`);
   await approveEdit.waitFor({ state: "visible", timeout: 10000 });
@@ -563,6 +564,13 @@ try {
       : null;
   }, 20000);
   assert.ok(lootApprovedState.payload.points.find(item => item.id === "ci-point").loot.includes("Browser suggested ore"));
+  assert.ok(lootApprovedState.revision > revisionBeforeProposalApproval,
+    "Approving a point proposal must increment map_state.revision so stale editor saves cannot overwrite it");
+  const { data: leaderboardRows, error: leaderboardError } = await admin.rpc("get_contributor_leaderboard");
+  assert.ifError(leaderboardError);
+  const contributorRanking = leaderboardRows.find(row => row.nickname === contributorNickname);
+  assert.ok(contributorRanking, "An author with an accepted edit proposal must appear in the contributor leaderboard");
+  assert.ok(Number(contributorRanking.accepted_count) >= 1, "The accepted proposal must count toward the author's score");
   try {
     await contributorPage.waitForFunction(() =>
       rawPoints.find(item => item.id === "ci-point")?.loot?.includes("Browser suggested ore"),
