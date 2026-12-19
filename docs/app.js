@@ -3842,7 +3842,7 @@ function openUsageGuide() {
         <section><h3>Зарегистрированным пользователям</h3><ul>
           <li>Собери личный пресет: отметь нужные категории и нажми «+» в блоке «Мои пресеты». Выбери его и нажми «Применить», чтобы быстро включить свой набор.</li>
           ${mapApproved ? `
-            <li><b>Добавить точку:</b> нажми ПКМ по свободному месту карты, выбери категорию, заполни название и описание, при желании приложи картинку и отправь предложение.</li>
+            <li><b>Добавить точку:</b> нажми ПКМ по свободному месту карты, выбери категорию, заполни название и описание. Перед отправкой нажми «Переместить», если нужно точно подвинуть метку, перетащи её и продолжи заполнение предложения.</li>
             <li><b>Предложить исправление или перенос:</b> нажми ПКМ по метке и выбери «Предложить исправление». Для переноса нажми «Перенести», передвинь серую метку и отправь открывшееся предложение.</li>
             <li><b>Предложить ресурс:</b> открой карточку метки и нажми «Предложить ресурс». Владелец проверит его и добавит в список добычи после одобрения.</li>
             <li><b>Сообщить о проблеме:</b> нажми ПКМ по метке, выбери «Пожаловаться на метку» и опиши, что нужно проверить.</li>
@@ -4450,7 +4450,8 @@ function cancelProposalMoveMode() {
       point: draft.point,
       coordinates: draft.coordinates,
       category: draft.category,
-      draft
+      draft,
+      markerType: draft.markerType || null
     });
   }
 }
@@ -4469,9 +4470,9 @@ function clearProposalMoveMode() {
 function startProposalMoveMode(draft) {
   clearProposalMoveMode();
   proposalMoveDraft = draft;
-  if ($proposalMoveModeName) $proposalMoveModeName.textContent = draft.point?.name || getCategoryTitle(draft.point?.category);
+  if ($proposalMoveModeName) $proposalMoveModeName.textContent = draft.point?.name || draft.name || draft.markerType?.name || getCategoryTitle(draft.category);
   if ($proposalMoveMode) $proposalMoveMode.hidden = false;
-  const iconPath = categoryMeta?.[draft.category]?.icon;
+  const iconPath = draft.markerType?.icon || categoryMeta?.[draft.category]?.icon;
   const icon = iconPath ? getLeafletIcon(iconPath) : getDotDivIcon(hashColor(draft.category || "building"));
   proposalMoveMarker = L.marker([draft.coordinates.y, draft.coordinates.x], {
     icon,
@@ -4494,7 +4495,8 @@ function startProposalMoveMode(draft) {
       point: activeDraft.point,
       coordinates,
       category: activeDraft.category,
-      draft: { ...activeDraft, coordinates, locationChanged: true }
+      draft: { ...activeDraft, coordinates, locationChanged: true },
+      markerType: activeDraft.markerType || null
     });
   });
 }
@@ -4510,7 +4512,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
   const defaultCategory = draft?.category || category || point?.category || categoryOrder[0] || "building";
   const proposedCoordinates = kind === "edit"
     ? (draft?.coordinates || coordinates || { x: point.x, y: point.y })
-    : coordinates;
+    : (kind === "add" ? (draft?.coordinates || coordinates) : coordinates);
   const currentImage = point?.descriptionImage ? (assetCache.get(point.descriptionImage) || point.descriptionImage) : "";
   openModal(title, `
     <div class="proposalFormHint">Ваше предложение увидит владелец карты. Оно не появится на общей карте, пока владелец его не одобрит.</div>
@@ -4518,7 +4520,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
     ${isPointProposal ? `
       <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(draft?.name ?? (kind === "edit" ? point.name : (markerType?.name || getCategoryTitle(defaultCategory))))}" placeholder="Например: Улей" required></div>
       <div class="formRow"><label for="proposalCategory">Категория</label><select class="field" id="proposalCategory">${proposalCategoryOptions(defaultCategory)}</select></div>
-      ${kind === "edit" ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : "Останется на текущем месте"}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕНЕСТИ</button></div>` : ""}
+      ${isPointProposal ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : (kind === "add" ? "Место выбрано при добавлении" : "Останется на текущем месте")}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕМЕСТИТЬ</button></div>` : ""}
       ${kind === "edit" ? `<div class="formRow"><label for="proposalLootList">Что добывается?</label><div class="lootScopeSwitch"><label class="lootScopeSwitch__control" for="proposalLootScope"><input id="proposalLootScope" type="checkbox" ${draft?.lootScope !== "category" ? "checked" : ""}><span class="lootScopeSwitch__track" aria-hidden="true"><span class="lootScopeSwitch__thumb"></span></span><span class="lootScopeSwitch__text"><b>Только эта метка</b><small>Не менять добычу у остальных меток категории</small></span></label><div class="lootScopeSwitch__hint" id="proposalLootScopeHint">Изменится список добычи только у выбранной метки.</div></div><div id="proposalLootEditor"><div class="lootChipList" id="proposalLootList"></div><div class="lootPickerControl"><div class="lootPickerEntry"><input class="field" id="proposalLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="proposalLootSuggestions" placeholder="Начните вводить название ресурса или предмета" /><div class="lootEntrySuggestions" id="proposalLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы и предметы" hidden></div></div><button class="btn lootAddButton" type="button" id="proposalLootAddBtn">+</button></div></div><div class="helpText">Владелец проверит и одобрит весь список.</div></div>` : ""}
     ` : ""}
     <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(draft?.description ?? (kind === "edit" ? getPointDescription(point) : ""))}</textarea></div>
@@ -4595,7 +4597,8 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       description: String(document.getElementById("proposalDescription")?.value || "").trim(),
       loot: proposalLootPicker?.getItems() || [],
       lootScope: getLootScope(),
-      attachedFile
+      attachedFile,
+      markerType
     };
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     closeModal();
