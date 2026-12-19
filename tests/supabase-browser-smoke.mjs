@@ -430,7 +430,11 @@ try {
   assert.equal(groupedZone.categoryId, "medical");
   assert.deepEqual(groupedZone.resources, ["Медь", "Редкий кристалл"]);
   assert.equal(groupedZone.editorNotes, "Per-zone editor note");
-  await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
+  await ownerPage.waitForFunction(zoneId => {
+    const layer = zonePolygonLayers.get(zoneId);
+    const polygon = layer?.getLayers?.().find(item => item instanceof L.Polygon);
+    return zoneLayer.getLayers().length === 1 && polygon?.getPopup?.()?.getContent?.().includes("Медь");
+  }, createdZone.id, { timeout: 10000 });
   const groupedAppearance = await ownerPage.evaluate(zoneId => {
     const layer = zonePolygonLayers.get(zoneId);
     const layers = layer?.getLayers?.() || [];
