@@ -354,6 +354,7 @@ try {
     signInAsEditor(editorPage, editorId, editorEmail, false),
     signInAsRegisteredUser(contributorPage, contributorId, contributorEmail)
   ]);
+
   // New map zones must require a normal map category, save that link, and
   // follow the same category toggle as point markers.
   await ownerPage.evaluate(() => {
@@ -425,7 +426,12 @@ try {
   const groupedZone = await waitFor("existing zone linked to a zone group", async () => {
     const { data, error } = await admin.from("map_zones").select("payload").eq("id", "main").maybeSingle();
     assert.ifError(error);
-    return data?.payload?.zones?.find(zone => zone.id === createdZone.id && zone.groupId === createdGroup.id) || null;
+    return data?.payload?.zones?.find(zone =>
+      zone.id === createdZone.id &&
+      zone.groupId === createdGroup.id &&
+      JSON.stringify(zone.resources || []) === JSON.stringify(["Медь", "Редкий кристалл"]) &&
+      zone.editorNotes === "Per-zone editor note"
+    ) || null;
   });
   assert.equal(groupedZone.categoryId, "medical");
   assert.deepEqual(groupedZone.resources, ["Медь", "Редкий кристалл"]);
@@ -1344,6 +1350,27 @@ try {
   const afterAuthRefresh = await readMapState();
   assert.equal(afterAuthRefresh.revision, afterUiOnlyChange.revision,
     "An auth refresh without map edits must not save the map");
+
+  // Close the account dialog so it does not intercept clicks on the map controls.
+  await ownerPage.evaluate(() => closeModal());
+
+  // Map display controls must always expose their action and current state as text.
+  const displayControls = ownerPage.locator(".buzmapZoomMotion__button");
+  await displayControls.nth(0).waitFor({ state: "visible" });
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__label").textContent(), "Анимация меток");
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__state").textContent(), "Вкл.");
+  assert.equal(await displayControls.nth(0).getAttribute("aria-pressed"), "true");
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__label").textContent(), "Группировать метки");
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__state").textContent(), "Выкл.");
+  assert.equal(await displayControls.nth(1).getAttribute("aria-pressed"), "false");
+  await displayControls.nth(0).click();
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__state").textContent(), "Выкл.");
+  await displayControls.nth(0).click();
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__state").textContent(), "Вкл.");
+  await displayControls.nth(1).click();
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__state").textContent(), "Вкл.");
+  await displayControls.nth(1).click();
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__state").textContent(), "Выкл.");
 
   assert.deepEqual(pageErrors, [], "Browser pages must not report uncaught JavaScript errors");
   console.log("Browser E2E passed: two real editor sessions merged separate point fields; same-field collisions preserved the losing local edit and required an explicit conflict choice; Realtime updated both pages; local-only folder UI changes and same-account auth refresh did not increment map revision.");
