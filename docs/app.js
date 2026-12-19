@@ -4247,7 +4247,7 @@ function openAuthModal(mode = "login") {
       return;
     }
     closeModal();
-    await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, true);
+    await refreshCurrentUser(result.data?.user || result.data?.session?.user || null, false);
   });
   document.getElementById("authReset")?.addEventListener("click", async () => {
     const email = String(document.getElementById("authEmail")?.value || "").trim();
