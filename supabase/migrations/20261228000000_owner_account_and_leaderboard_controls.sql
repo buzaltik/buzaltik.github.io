@@ -162,7 +162,10 @@ as $$
   left join public.map_editors e on e.user_id = u.id
   left join public.map_access_requests a on a.user_id = u.id
   left join public.map_profiles p on p.user_id = u.id
-  where public.is_map_owner()
+  where exists (
+    select 1 from public.map_editors me
+    where me.user_id = auth.uid() and me.role in ('owner', 'editor')
+  )
   order by u.created_at desc;
 $$;
 
