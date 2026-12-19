@@ -798,7 +798,7 @@ function openZonesManager() {
   }).join("");
   const other = mapZones.filter(zone => !getZoneGroup(zone));
   const otherHtml = other.length ? '<section class="zoneGroupCard"><strong>Без папки</strong><div class="zoneManager__list">' + other.map(renderZoneManagerItem).join("") + '</div></section>' : "";
-  const html = '<div class="helpText">Папка объединяет несколько полигонов. Цвет, категория, иконка и описание наследуются всеми участками; контуры редактируются отдельно.</div>' +
+  const html = '<div class="helpText">Папка объединяет несколько полигонов. Цвет, категория, иконка и описание наследуются всеми участками. На карте нажмите ПКМ по зоне, чтобы изменить контур, добавить точки, переместить или масштабировать её.</div>' +
     '<div class="zoneManager__toolbar"><button class="btn" id="zoneGroupCreateBtn" type="button">+ Создать папку</button><button class="btn btn--ghost" id="zoneCreateBtn" type="button">+ Нарисовать зону</button></div>' +
     '<div class="zoneManager__list">' + (groupsHtml || '<div class="muted">Папок пока нет.</div>') + otherHtml + '</div>';
   openModal("Зоны карты", html);
