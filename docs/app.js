@@ -517,10 +517,11 @@ function startZoneSingleTransform(zoneId, mode, returnToManager = false) {
   startZoneGeometryTransform([zone], mode, "зону «" + zone.name + "»", returnToManager);
 }
 
-function startZoneDrawing(groupId = "", redrawZoneId = "") {
+function startZoneDrawing(groupId = "", redrawZoneId = "", returnToManager = true) {
   if (!isZoneOwner() || !isAdmin) return;
   closeModal();
   zoneDrawMode = true;
+  zoneReturnToManagerOnFinish = returnToManager;
   const redrawZone = mapZones.find(zone => zone.id === redrawZoneId) || null;
   zoneDraftEditZoneId = redrawZone?.id || "";
   zoneDraftGroupId = redrawZone?.groupId || (zoneGroups.some(group => group.id === groupId) ? groupId : "");
@@ -529,7 +530,7 @@ function startZoneDrawing(groupId = "", redrawZoneId = "") {
   if ($zoneDrawToolbar) {
     $zoneDrawToolbar.hidden = false;
     const label = $zoneDrawToolbar.querySelector("span");
-    if (label) label.textContent = "Отмечайте вершины границы новой зоны";
+    if (label) label.textContent = redrawZone ? "Нарисуйте новый контур зоны" : "Отмечайте вершины границы новой зоны";
     if ($finishZoneDrawBtn) $finishZoneDrawBtn.textContent = "Завершить";
   }
   map.getContainer().style.cursor = "crosshair";
@@ -538,43 +539,53 @@ function startZoneDrawing(groupId = "", redrawZoneId = "") {
 function finishZoneDrawing() {
   if (zoneGroupTransform) {
     const transform = zoneGroupTransform;
+    const returnToManager = zoneReturnToManagerOnFinish;
     void (async () => {
       try {
         await saveMapZones();
         zoneGroupTransform = null;
+        zoneReturnToManagerOnFinish = false;
         zoneEditHandlesLayer.clearLayers();
         resetZoneEditToolbar();
         renderMapZones();
-        openZonesManager();
+        if (returnToManager) openZonesManager();
       } catch (error) {
         transform.originals.forEach(original => {
           const zone = mapZones.find(item => item.id === original.id);
           if (zone) zone.points = original.points.map(point => ({ ...point }));
         });
         zoneGroupTransform = null;
+        zoneReturnToManagerOnFinish = false;
         zoneEditHandlesLayer.clearLayers();
         resetZoneEditToolbar();
         renderMapZones();
-        alert("Не удалось сохранить изменение группы: " + error.message);
+        alert("Не удалось сохранить изменение геометрии: " + error.message);
       }
     })();
     return;
   }
   if (zoneEditingId) {
+    const returnToManager = zoneReturnToManagerOnFinish;
     void (async () => {
       try {
         await saveMapZones();
         zoneEditingId = null;
         zoneEditingOriginal = null;
+        zoneAppendMode = false;
+        zoneAppendAddedCount = 0;
+        zoneReturnToManagerOnFinish = false;
         zoneEditHandlesLayer.clearLayers();
         resetZoneEditToolbar();
         renderMapZones();
-        openZonesManager();
+        if (returnToManager) openZonesManager();
       } catch (error) {
         const zone = mapZones.find(item => item.id === zoneEditingId);
         if (zone && zoneEditingOriginal) zone.points = zoneEditingOriginal.map(point => ({ ...point }));
         zoneEditingId = null;
         zoneEditingOriginal = null;
+        zoneAppendMode = false;
+        zoneAppendAddedCount = 0;
+        zoneReturnToManagerOnFinish = false;
         zoneEditHandlesLayer.clearLayers();
         resetZoneEditToolbar();
         renderMapZones();
@@ -587,6 +598,7 @@ function finishZoneDrawing() {
   const points = zoneDraftPoints.map(point => ({ ...point }));
   const draftGroupId = zoneDraftGroupId;
   const redrawZoneId = zoneDraftEditZoneId;
+  const returnToManager = zoneReturnToManagerOnFinish;
   stopZoneDrawing();
   if (redrawZoneId) {
     const zone = mapZones.find(item => item.id === redrawZoneId);
@@ -597,7 +609,7 @@ function finishZoneDrawing() {
       try {
         await saveMapZones();
         renderMapZones();
-        openZonesManager();
+        if (returnToManager) openZonesManager();
       } catch (error) {
         zone.points = previousPoints;
         renderMapZones();
@@ -3957,6 +3969,23 @@ function renderFilteredMarkers() {
 }
 
 map.on("click", event => {
+  if (zoneAppendMode && zoneEditingId) {
+    const zone = mapZones.find(item => item.id === zoneEditingId);
+    if (zone) {
+      const candidate = { x: Number(event.latlng.lng.toFixed(2)), y: Number(event.latlng.lat.toFixed(2)) };
+      const insertedIndex = insertZoneVertex(zone, candidate);
+      if (insertedIndex >= 0) {
+        zoneAppendAddedCount += 1;
+        renderMapZones();
+        L.circleMarker([candidate.y, candidate.x], {
+          radius: 5, color: "#fff", weight: 2, fillColor: "#e5a944", fillOpacity: 1, interactive: false
+        }).addTo(zoneEditHandlesLayer);
+        const label = $zoneDrawToolbar?.querySelector("span");
+        if (label) label.textContent = "Добавлено точек: " + zoneAppendAddedCount + ". Продолжайте щёлкать по границе или сохраните контур.";
+      }
+    }
+    return;
+  }
   if (zoneDrawMode) {
     zoneDraftPoints.push({ x: Number(event.latlng.lng.toFixed(2)), y: Number(event.latlng.lat.toFixed(2)) });
     redrawZoneDraft();
