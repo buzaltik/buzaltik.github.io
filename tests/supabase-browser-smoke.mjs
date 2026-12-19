@@ -669,7 +669,36 @@ try {
   // Exercise a true same-field collision through the real browser app save
   // pipeline, bypassing form-level draft merging. This isolates the operation
   // queue and server-side base-value guard from pointer/form timing.
-  const beforeSameFieldConflict = await readMapState();
+  // Reconcile both tabs to one stable server revision before disabling Realtime.
+  // The collision test must freeze an identical acknowledged base; otherwise it
+  // may accidentally test an earlier missed notification instead of a true race.
+  let beforeSameFieldConflict = await readMapState();
+  let conflictBaseReady = false;
+  for (let attempt = 0; attempt < 3 && !conflictBaseReady; attempt++) {
+    await Promise.all([
+      ownerPage.evaluate(() => receiveRealtimeMapState()),
+      editorPage.evaluate(() => receiveRealtimeMapState())
+    ]);
+    const expectedBase = {
+      revision: beforeSameFieldConflict.revision,
+      name: beforeSameFieldConflict.payload.points.find(point => point.id === "ci-point")?.name
+    };
+    await Promise.all([ownerPage, editorPage].map(page => page.waitForFunction(expected => (
+      mapRevision === expected.revision
+      && cloudSyncedPayload?.points?.find(point => point.id === "ci-point")?.name === expected.name
+      && rawPoints.find(point => point.id === "ci-point")?.name === expected.name
+      && readMapOperationQueue().length === 0
+      && !cloudSaveInFlight
+      && !cloudSaveTimer
+    ), expectedBase, { timeout: 10000 })));
+    const verifiedBase = await readMapState();
+    if (verifiedBase.revision === beforeSameFieldConflict.revision) {
+      conflictBaseReady = true;
+    } else {
+      beforeSameFieldConflict = verifiedBase;
+    }
+  }
+  assert.ok(conflictBaseReady, "Both editor tabs must settle on one stable server revision before creating a conflict");
   const conflictBases = await Promise.all([
     ownerPage.evaluate(async () => {
       const snapshot = {
