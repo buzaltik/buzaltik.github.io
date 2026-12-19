@@ -354,6 +354,24 @@ try {
     signInAsEditor(editorPage, editorId, editorEmail, false),
     signInAsRegisteredUser(contributorPage, contributorId, contributorEmail)
   ]);
+
+  // Map display controls must always expose their action and current state as text.
+  const displayControls = ownerPage.locator(".buzmapZoomMotion__button");
+  await displayControls.nth(0).waitFor({ state: "visible" });
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__label").textContent(), "Анимация меток");
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__state").textContent(), "Вкл.");
+  assert.equal(await displayControls.nth(0).getAttribute("aria-pressed"), "true");
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__label").textContent(), "Группировать метки");
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__state").textContent(), "Выкл.");
+  assert.equal(await displayControls.nth(1).getAttribute("aria-pressed"), "false");
+  await displayControls.nth(0).click();
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__state").textContent(), "Выкл.");
+  await displayControls.nth(0).click();
+  assert.equal(await displayControls.nth(0).locator(".buzmapZoomMotion__state").textContent(), "Вкл.");
+  await displayControls.nth(1).click();
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__state").textContent(), "Вкл.");
+  await displayControls.nth(1).click();
+  assert.equal(await displayControls.nth(1).locator(".buzmapZoomMotion__state").textContent(), "Выкл.");
   // New map zones must require a normal map category, save that link, and
   // follow the same category toggle as point markers.
   await ownerPage.evaluate(() => {
