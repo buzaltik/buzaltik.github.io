@@ -916,3 +916,50 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   .markerChoice__icon,.markerChoice__dot{width:25px;height:25px;flex-basis:25px}
   .markerChoice__copy small{font-size:8px}
 }
+
+
+/* Account modal — balanced profile and grouped actions */
+.accountModal{display:grid;gap:18px;max-width:620px;margin:0 auto}
+.accountHero{display:grid;grid-template-columns:58px minmax(0,1fr) auto;align-items:center;gap:14px;padding:17px;border:1px solid rgba(255,154,84,.2);border-radius:16px;background:linear-gradient(115deg,rgba(240,75,36,.12),rgba(255,255,255,.018) 62%),#171211}
+.accountHero__avatar{width:58px;height:58px;display:grid;place-items:center;border:1px solid rgba(255,154,84,.35);border-radius:17px;background:linear-gradient(145deg,#79351f,#321b15);color:#ffe5d4;font-size:21px;font-weight:850;letter-spacing:-.04em}
+.accountHero__identity{display:grid;gap:4px;min-width:0}
+.accountHero__identity>strong{color:#fff1e8;font-size:17px;line-height:1.2;overflow-wrap:anywhere}
+.accountHero__identity>span{color:#bca49a;font-size:11px;overflow-wrap:anywhere}
+.accountHero__badges{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.accountRole,.accountAccess{display:inline-flex;align-items:center;min-height:22px;padding:3px 8px;border:1px solid #493027;border-radius:999px;background:#211715;color:#e8c9b8;font-size:9px;font-weight:750}
+.accountAccess{border-color:rgba(255,154,84,.25);background:rgba(240,75,36,.09);color:#ffb98e}
+.accountHero__edit{align-self:start;white-space:nowrap}
+.accountSection{display:grid;gap:11px}
+.accountSection__heading{display:grid;gap:3px}
+.accountSection__eyebrow{color:#d77b51;font-size:9px;font-weight:850;letter-spacing:.13em}
+.accountSection__heading>strong{color:#fff1e8;font-size:13px}
+.accountSection--status{padding:14px 15px;border:1px solid #493027;border-radius:13px;background:rgba(255,255,255,.018)}
+.accountSection--status p{margin:0;color:#cbb8ad;font-size:11px;line-height:1.55}
+.accountActionGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.accountAction{position:relative;display:grid;gap:5px;align-content:center;min-height:66px;padding:11px 13px!important;border:1px solid #493027!important;border-radius:12px!important;background:linear-gradient(145deg,#211715,#191210)!important;text-align:left!important;white-space:normal}
+.accountAction:hover{border-color:#a64b2c!important;background:linear-gradient(145deg,#302019,#1d1411)!important}
+.accountAction>span{color:#fff1e8;font-size:11px;font-weight:780;line-height:1.3}
+.accountAction>small{color:#bca49a;font-size:9px;font-weight:500;line-height:1.35}
+.accountAction--toggle{padding-right:48px!important}
+.accountToggle{position:absolute;right:13px;top:50%;width:27px;height:15px;transform:translateY(-50%);border:1px solid #694232;border-radius:999px;background:#34231e}
+.accountToggle:after{content:"";position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;background:#a98c7d;transition:transform .16s,background .16s}
+.accountToggle.is-on{border-color:#c45a31;background:#71301d}
+.accountToggle.is-on:after{transform:translateX(12px);background:#ffb078}
+.accountFooter{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:13px;border-top:1px solid #34231e}
+.accountFooter .btn{min-height:36px;padding:8px 13px}
+.accountSignOut{border-color:rgba(222,94,58,.38)!important;background:rgba(133,43,27,.16)!important;color:#ffb49a!important}
+.accountSignOut:hover{border-color:#df6942!important;background:rgba(133,43,27,.3)!important}
+.modal__card:has(.accountModal){width:min(650px,calc(100vw - 28px))}
+.modal__card:has(.accountModal) .modal__body{padding:20px}
+@media(max-width:560px){
+ .accountModal{gap:15px}
+ .accountHero{grid-template-columns:48px minmax(0,1fr);gap:11px;padding:13px}
+ .accountHero__avatar{width:48px;height:48px;border-radius:14px;font-size:18px}
+ .accountHero__identity>strong{font-size:15px}
+ .accountHero__edit{grid-column:1/-1;justify-self:stretch}
+ .accountActionGrid{grid-template-columns:1fr}
+ .accountAction{min-height:58px}
+ .accountFooter{align-items:stretch}
+ .accountFooter .btn{flex:1}
+ .modal__card:has(.accountModal) .modal__body{padding:14px}
+}
