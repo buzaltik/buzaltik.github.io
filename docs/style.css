@@ -1027,3 +1027,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
   line-height:1.45;
 }
 .editorConflictNotice[hidden]{display:none!important}
+
+
+/* A completed success toast must not block editing controls beneath it. */
+.globalSaveProgress--success{pointer-events:none}
