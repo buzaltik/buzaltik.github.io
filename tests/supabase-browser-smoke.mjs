@@ -424,6 +424,8 @@ try {
   await ownerPage.locator("#pDesc").fill("First rapid description");
   await ownerPage.locator("#pSaveBtn").click();
   await ownerPage.waitForFunction(() => window.__firstMapSaveRpcStarted === true, null, { timeout: 10000 });
+  assert.equal(await ownerPage.locator("#globalSaveProgress").evaluate(element => getComputedStyle(element).pointerEvents), "none",
+    "An in-progress save notification must not block a second editor save");
 
   await ownerPage.evaluate(() => openPointEditor("ci-point-second"));
   await ownerPage.locator("#pDesc").fill("Second rapid description");
