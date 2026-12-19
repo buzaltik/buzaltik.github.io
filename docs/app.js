@@ -250,7 +250,25 @@ function renderMapZones() {
       ? `<div class="zonePopup__description">${esc(zone.description).replace(/\r?\n/g, "<br>")}</div>` : "";
     const groupLabel = group ? `<div class="zonePopup__group">${esc(group.name)}</div>` : "";
     polygon.bindPopup(`<div class="zonePopup">${iconHtml}<div class="zonePopup__category">${esc(categoryName)}</div>${groupLabel}<strong>${esc(zone.name)}</strong>${resourcesHtml}${groupDescription}${zoneDescription}</div>`);
-    zonePolygonLayers.set(zone.id, polygon);
+    const zoneLayers = [polygon];
+    if (iconPath) {
+      const center = {
+        x: zone.points.reduce((sum, point) => sum + point.x, 0) / zone.points.length,
+        y: zone.points.reduce((sum, point) => sum + point.y, 0) / zone.points.length
+      };
+      zoneLayers.push(L.marker([center.y, center.x], {
+        icon: L.divIcon({
+          className: "zoneMapIcon",
+          html: '<img src="' + esc(iconPath) + '" alt="">',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15]
+        }),
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: 180
+      }));
+    }
+    zonePolygonLayers.set(zone.id, L.layerGroup(zoneLayers));
   }
   syncMapZoneCategoryVisibility();
 }
