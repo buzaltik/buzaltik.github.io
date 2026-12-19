@@ -448,13 +448,14 @@ try {
 
   // A contributor can reposition a new marker before submitting its proposal.
   const newMarkerName = `Browser positioned marker ${runId.slice(0, 8)}`;
-  await contributorPage.evaluate(name => {
+  const newMarkerIcon = `custom-icon:ci-proposal-specific-${runId.slice(0, 8)}`;
+  await contributorPage.evaluate(({ name, markerIcon }) => {
     openProposalForm("add", {
       coordinates: { x: 90, y: 80 },
       category: "medical",
-      markerType: { name, icon: null, loot: [] }
+      markerType: { name, icon: markerIcon, loot: [] }
     });
-  }, newMarkerName);
+  }, { name: newMarkerName, markerIcon: newMarkerIcon });
   await contributorPage.locator("#proposalMoveBtn").waitFor({ state: "visible", timeout: 10000 });
   await contributorPage.locator("#proposalMoveBtn").click();
   await contributorPage.locator("#proposalMoveMode").waitFor({ state: "visible", timeout: 5000 });
@@ -475,7 +476,7 @@ try {
   await contributorPage.locator("#proposalSubmitBtn").click();
   const addProposal = await waitFor("the positioned new-marker proposal to be stored", async () => {
     const { data, error } = await admin.from("map_proposals")
-      .select("id,kind,name,x,y,status,user_id")
+      .select("id,kind,name,x,y,status,user_id,marker_icon")
       .eq("kind", "add")
       .eq("name", newMarkerName)
       .eq("status", "pending")
@@ -485,37 +486,52 @@ try {
     return data || null;
   });
   assert.equal(addProposal.user_id, contributorId);
+  assert.equal(addProposal.marker_icon, newMarkerIcon, "The new marker proposal must retain its individual marker icon");
   assert.equal(addProposal.x, 234.56);
   assert.equal(addProposal.y, 123.45);
   assert.ok(!(await readMapState()).payload.points.some(point => point.name === newMarkerName),
     "A new marker proposal must not modify the public map before owner approval");
 
   // Leaflet CRS.Simple stores Y upward, while image pixel rows run downward.
-  // Check both the full-map overview and the local zoom crop use the conversion.
+  // Also force a different category icon to ensure the marker's own icon wins.
   const overviewPlacement = await ownerPage.evaluate(async proposal => {
-    await renderProposalModal("inbox");
-    const detail = document.querySelector(`[data-proposal-preview="${proposal.id}"]`);
-    const overview = detail?.parentElement?.querySelector(".proposalMapPreview__overviewStage");
-    const marker = overview?.querySelector(".proposalMapPreview__overviewMarker--new");
-    const detailMarker = detail?.querySelector(".proposalMapPreview__marker--new");
-    if (!marker || !detailMarker) throw new Error("New marker preview did not render overview and detail markers");
-    const width = Math.max(220, detail.clientWidth || 320);
-    const height = Math.max(130, detail.clientHeight || 156);
-    const scale = Math.max(0.015, Math.min(0.42, (width - 72) / 520, (height - 62) / 260));
-    const backgroundPosition = detail.style.backgroundPosition.split(/\s+/);
-    const result = {
-      left: Number.parseFloat(marker.style.left),
-      top: Number.parseFloat(marker.style.top),
-      expectedLeft: Number(proposal.x) / IMG_W * 100,
-      expectedTop: (IMG_H - Number(proposal.y)) / IMG_H * 100,
-      detailMarkerTop: Number.parseFloat(detailMarker.style.top),
-      expectedDetailMarkerTop: height / 2,
-      detailBackgroundY: Number.parseFloat(backgroundPosition[1]),
-      expectedDetailBackgroundY: height / 2 - (IMG_H - Number(proposal.y)) * scale
-    };
-    closeModal();
-    return result;
-  }, { id: addProposal.id, x: addProposal.x, y: addProposal.y });
+    const previousCategoryMeta = categoryMeta[proposal.category] ? { ...categoryMeta[proposal.category] } : null;
+    categoryMeta[proposal.category] = { ...(categoryMeta[proposal.category] || {}), icon: "category-icon:ci-preview-fallback" };
+    try {
+      await renderProposalModal("inbox");
+      const detail = document.querySelector(`[data-proposal-preview="${proposal.id}"]`);
+      const overview = detail?.parentElement?.querySelector(".proposalMapPreview__overviewStage");
+      const marker = overview?.querySelector(".proposalMapPreview__overviewMarker--new");
+      const detailMarker = detail?.querySelector(".proposalMapPreview__marker--new");
+      const detailIcon = detailMarker?.querySelector("img");
+      if (!marker || !detailMarker || !detailIcon) {
+        throw new Error("New marker preview did not render overview, detail marker, and individual icon");
+      }
+      const width = Math.max(220, detail.clientWidth || 320);
+      const height = Math.max(130, detail.clientHeight || 156);
+      const scale = Math.max(0.015, Math.min(0.42, (width - 72) / 520, (height - 62) / 260));
+      const backgroundPosition = detail.style.backgroundPosition.split(/\s+/);
+      return {
+        left: Number.parseFloat(marker.style.left),
+        top: Number.parseFloat(marker.style.top),
+        expectedLeft: Number(proposal.x) / IMG_W * 100,
+        expectedTop: (IMG_H - Number(proposal.y)) / IMG_H * 100,
+        detailMarkerTop: Number.parseFloat(detailMarker.style.top),
+        expectedDetailMarkerTop: height / 2,
+        detailBackgroundY: Number.parseFloat(backgroundPosition[1]),
+        expectedDetailBackgroundY: height / 2 - (IMG_H - Number(proposal.y)) * scale,
+        actualMarkerIcon: detailIcon.getAttribute("src"),
+        expectedMarkerIcon: assetCache.get(proposal.marker_icon) || proposal.marker_icon
+      };
+    } finally {
+      if (previousCategoryMeta) categoryMeta[proposal.category] = previousCategoryMeta;
+      else delete categoryMeta[proposal.category];
+      closeModal();
+    }
+  }, {
+    id: addProposal.id, x: addProposal.x, y: addProposal.y,
+    category: addProposal.category, marker_icon: addProposal.marker_icon
+  });
   assert.ok(Math.abs(overviewPlacement.left - overviewPlacement.expectedLeft) < 0.001,
     "The proposal overview must show the marker at its true horizontal map coordinate");
   assert.ok(Math.abs(overviewPlacement.top - overviewPlacement.expectedTop) < 0.001,
@@ -524,6 +540,8 @@ try {
     "The detail marker must stay aligned with the selected map coordinate");
   assert.ok(Math.abs(overviewPlacement.detailBackgroundY - overviewPlacement.expectedDetailBackgroundY) < 0.1,
     "The zoomed map crop must be centered on the same geographic point using inverted image Y");
+  assert.equal(overviewPlacement.actualMarkerIcon, overviewPlacement.expectedMarkerIcon,
+    "A new marker proposal preview must use the marker-specific icon instead of the category icon");
 
   const movedPreviewPlacement = await ownerPage.evaluate(() => {
     const point = { id: "preview-before", x: 900, y: 1200, category: "medical" };
