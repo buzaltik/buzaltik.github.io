@@ -191,7 +191,7 @@ function normalizeZoneData(payload) {
     name: String(zone.name).slice(0, 100),
     description: String(zone.description || "").slice(0, 1000),
     groupId: validGroupIds.has(zone.groupId) ? zone.groupId : "",
-    categoryId: validMapCategoryIds.has(zone.categoryId) ? zoe.categoryId : "",
+    categoryId: validMapCategoryIds.has(zone.categoryId) ? zone.categoryId : "",
     color: /^#[0-9a-f]{6}$/i.test(zone.color || "") ? zone.color : DEFAULT_ZONE_CATEGORY.color,
     points: zone.points.map(point => ({ x: Number(point.x), y: Number(point.y) }))
   });
@@ -236,7 +236,7 @@ function renderMapZones() {
     const categoryId = getZoneCategoryId(zone);
     const categoryName = getMapZoneCategoryName(categoryId);
     const color = getZoneColor(zone);
-    const polygon = L.polygon(zone.points.map(point => [pint.y, point.x]), {
+    const polygon = L.polygon(zone.points.map(point => [point.y, point.x]), {
       color, weight: 2.5, opacity: 0.95, fillColor: color, fillOpacity: 0.2, interactive: true
     });
     const iconPath = getZoneIconPath(zone);
