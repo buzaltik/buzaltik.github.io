@@ -882,3 +882,18 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .lootInventoryRow__actions{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .lootInventoryRow__actions .field,.lootInventoryRow__actions .btn{min-width:0;padding:7px 8px;font-size:10px}
 @media(min-width:700px){.lootInventoryRow{grid-template-columns:minmax(0,1fr) minmax(280px,1.1fr);align-items:center}.lootInventoryRow__actions{grid-template-columns:minmax(0,1fr) auto}}
+
+/* Loot scope switch */
+.lootScopeSwitch{display:grid;gap:8px;margin:10px 0 12px;padding:11px 12px;border:1px solid #493027;border-radius:12px;background:linear-gradient(135deg,rgba(49,31,24,.72),rgba(25,19,25,.92))}
+.lootScopeSwitch__control{display:flex;align-items:center;gap:11px;min-width:0;cursor:pointer}
+.lootScopeSwitch__control input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.lootScopeSwitch__track{position:relative;display:block;width:39px;height:23px;flex:0 0 39px;border:1px solid #76503e;border-radius:999px;background:#30251f;transition:background .18s,border-color .18s,box-shadow .18s}
+.lootScopeSwitch__thumb{position:absolute;top:3px;left:3px;width:15px;height:15px;border-radius:50%;background:#c9b4a7;box-shadow:0 1px 4px #0008;transition:transform .18s,background .18s}
+.lootScopeSwitch__control input:checked+.lootScopeSwitch__track{border-color:#e87942;background:#9d4829;box-shadow:0 0 0 3px rgba(232,121,66,.12)}
+.lootScopeSwitch__control input:checked+.lootScopeSwitch__track .lootScopeSwitch__thumb{transform:translateX(16px);background:#fff1e8}
+.lootScopeSwitch__control input:focus-visible+.lootScopeSwitch__track{outline:2px solid #ffad79;outline-offset:3px}
+.lootScopeSwitch__text{display:grid;gap:2px;min-width:0}
+.lootScopeSwitch__text b{font-size:11px;color:#fff1e8;font-weight:750}
+.lootScopeSwitch__text small,.lootScopeSwitch__hint{font-size:10px;line-height:1.4;color:#bca49a}
+.lootScopeSwitch__hint{padding-left:50px}
+.proposalAttachmentPreview[hidden]{display:none!important}

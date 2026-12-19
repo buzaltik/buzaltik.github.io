@@ -3205,13 +3205,22 @@ function getExistingMarkerTypes() {
     const category = point.category || "building";
     if (category === "other") continue;
     const name = String(point.name || getCategoryTitle(category)).trim();
+    const key = JSON.stringify([category, norm(name)]);
     const icon = point.markerIcon || categoryMeta?.[category]?.icon || "";
     const loot = getPointLoot(point);
-    const key = JSON.stringify([category, name.toLocaleLowerCase("ru-RU"), icon, loot.map(lootKey)]);
-    if (!types.has(key)) types.set(key, { category, name, icon, loot, count: 0 });
-    types.get(key).count++;
+    if (!types.has(key)) types.set(key, { category, name, icon, loot: [], count: 0, iconVotes: new Map() });
+    const type = types.get(key);
+    type.count++;
+    if (icon) type.iconVotes.set(icon, (type.iconVotes.get(icon) || 0) + 1);
+    for (const item of loot) {
+      const itemKey = lootKey(item);
+      if (!type.loot.some(existing => lootKey(existing) === itemKey)) type.loot.push(item);
+    }
   }
-  return [...types.values()].sort((a, b) =>
+  return [...types.values()].map(type => {
+    const preferredIcon = [...type.iconVotes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    return { ...type, icon: preferredIcon || type.icon || "", loot: type.loot.sort((a, b) => a.localeCompare(b, "ru")) };
+  }).sort((a, b) =>
     getCategoryTitle(a.category).localeCompare(getCategoryTitle(b.category), "ru") ||
     a.name.localeCompare(b.name, "ru")
   );
@@ -4509,7 +4518,7 @@ function openProposalForm(kind, { point = null, coordinates = null, category = "
       <div class="formRow"><label for="proposalName">Название</label><input class="field" id="proposalName" maxlength="160" value="${esc(draft?.name ?? (kind === "edit" ? point.name : (markerType?.name || getCategoryTitle(defaultCategory))))}" placeholder="Например: Улей" required></div>
       <div class="formRow"><label for="proposalCategory">Категория</label><select class="field" id="proposalCategory">${proposalCategoryOptions(defaultCategory)}</select></div>
       ${kind === "edit" ? `<div class="proposalMoveRow"><div><b>Положение метки</b><span id="proposalPositionLabel">${draft?.locationChanged ? "Новое место выбрано на карте" : "Останется на текущем месте"}</span></div><button id="proposalMoveBtn" class="btn btn--ghost" type="button">ПЕРЕНЕСТИ</button></div>` : ""}
-      ${kind === "edit" ? `<div class="formRow"><label for="proposalLootList">Что добывается?</label><label class="helpText" style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="proposalLootScope" type="checkbox" ${draft?.lootScope !== "category" ? "checked" : ""}> Предложить добычу для этой метки</label><div class="helpText" id="proposalLootScopeHint">Изменится список добычи только у выбранной метки.</div><div id="proposalLootEditor"><div class="lootChipList" id="proposalLootList"></div><div class="lootPickerControl"><div class="lootPickerEntry"><input class="field" id="proposalLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="proposalLootSuggestions" placeholder="Начните вводить название ресурса или предмета" /><div class="lootEntrySuggestions" id="proposalLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы и предметы" hidden></div></div><button class="btn lootAddButton" type="button" id="proposalLootAddBtn">+</button></div></div><div class="helpText">Владелец проверит и одобрит весь список.</div></div>` : ""}
+      ${kind === "edit" ? `<div class="formRow"><label for="proposalLootList">Что добывается?</label><div class="lootScopeSwitch"><label class="lootScopeSwitch__control" for="proposalLootScope"><input id="proposalLootScope" type="checkbox" ${draft?.lootScope !== "category" ? "checked" : ""}><span class="lootScopeSwitch__track" aria-hidden="true"><span class="lootScopeSwitch__thumb"></span></span><span class="lootScopeSwitch__text"><b>Только эта метка</b><small>Не менять добычу у остальных меток категории</small></span></label><div class="lootScopeSwitch__hint" id="proposalLootScopeHint">Изменится список добычи только у выбранной метки.</div></div><div id="proposalLootEditor"><div class="lootChipList" id="proposalLootList"></div><div class="lootPickerControl"><div class="lootPickerEntry"><input class="field" id="proposalLootInput" maxlength="100" role="combobox" autocomplete="off" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="proposalLootSuggestions" placeholder="Начните вводить название ресурса или предмета" /><div class="lootEntrySuggestions" id="proposalLootSuggestions" role="listbox" aria-label="Ранее добавленные ресурсы и предметы" hidden></div></div><button class="btn lootAddButton" type="button" id="proposalLootAddBtn">+</button></div></div><div class="helpText">Владелец проверит и одобрит весь список.</div></div>` : ""}
     ` : ""}
     <div class="formRow"><label for="proposalDescription">${kind === "report" ? "Что не так с меткой?" : "Описание"}</label><textarea class="field" id="proposalDescription" maxlength="6000" placeholder="${kind === "report" ? "Опишите, что нужно проверить или исправить…" : "Добавьте полезные сведения…"}" ${kind === "report" ? "required" : ""}>${esc(draft?.description ?? (kind === "edit" ? getPointDescription(point) : ""))}</textarea></div>
     ${kind !== "loot" ? `<div class="formRow"><label for="proposalImage">${kind === "report" ? "Скриншот к жалобе" : "Картинка к описанию"}</label><input class="field" id="proposalImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"><div class="fileHelp" id="proposalImageHelp">Необязательно. До 6 МБ. Картинку увидит владелец при рассмотрении.</div><img id="proposalImagePreview" class="proposalAttachmentPreview" alt="Предпросмотр вложения" hidden></div>` : ""}
