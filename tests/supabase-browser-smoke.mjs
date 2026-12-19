@@ -316,7 +316,7 @@ try {
       loot: []
     }],
     categoryOrder: ["medical", "resources"],
-    categoryMeta: { medical: { title: "Medical" }, resources: { title: "Resources" } },
+    categoryMeta: { medical: { title: "Medical", icon: "icons/medicine.png" }, resources: { title: "Resources" } },
     lootCatalog: ["Browser saved ore"],
     categoryFolders: [{ id: "folder-ci", name: "Browser CI folder" }],
     categoryFolderAssignments: { medical: "folder-ci" },
@@ -433,10 +433,22 @@ try {
   await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 1, null, { timeout: 10000 });
   const groupedAppearance = await ownerPage.evaluate(zoneId => {
     const layer = zonePolygonLayers.get(zoneId);
-    const polygon = layer?.getLayers?.().find(item => item instanceof L.Polygon);
-    return { topLevelLayers: zoneLayer.getLayers().length, color: polygon?.options?.fillColor };
+    const layers = layer?.getLayers?.() || [];
+    const polygon = layers.find(item => item instanceof L.Polygon);
+    const iconMarker = layers.find(item => item instanceof L.Marker);
+    return {
+      topLevelLayers: zoneLayer.getLayers().length,
+      color: polygon?.options?.fillColor,
+      inheritedIcon: iconMarker?.options?.icon?.options?.html || "",
+      popup: polygon?.getPopup()?.getContent() || ""
+    };
   }, createdZone.id);
-  assert.deepEqual(groupedAppearance, { topLevelLayers: 1, color: "#7a55cc" });
+  assert.equal(groupedAppearance.topLevelLayers, 1);
+  assert.equal(groupedAppearance.color, "#7a55cc");
+  assert.match(groupedAppearance.inheritedIcon, /icons\/medicine\.png/);
+  assert.match(groupedAppearance.popup, /Обсидиан/);
+  assert.match(groupedAppearance.popup, /Медь/);
+  assert.match(groupedAppearance.popup, /Browser scanner group/);
 
   await ownerPage.locator('input[type="checkbox"][data-cat="medical"]').uncheck();
   await ownerPage.waitForFunction(() => zoneLayer.getLayers().length === 0, null, { timeout: 10000 });
